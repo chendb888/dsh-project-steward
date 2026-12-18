@@ -3,6 +3,15 @@
 本文件记录 `@chendb888/dsh-project-steward`（项目管家）逐版本变更。
 格式参考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [SemVer](https://semver.org/)。
 
+## [0.1.9] - 2026-12-18
+
+### Fixed
+- **分渠道明细显示渠道 ID**：改用渠道表真实名称（npm / GitHub / DSH市场 / npmmirror），不再显示 `ch-mxt4vd76…` 这类内部 ID。
+- **下载口径说明**：明细头部改为「下载合计」，并补充说明——下载合计 = 各渠道下载（npm 含命令安装 + npmmirror 镜像）；「市场下载」是 DSH 市场侧独立快照，不计入合计；浏览/克隆/留言来自 GitHub（留言 = issues + issue 评论 + Discussions）。
+
+### Tests
+- `verify-remote.mjs` 65 项 ALL PASS（本次为纯客户端展示修复）。
+
 ## [0.1.8] - 2026-12-18
 
 ### Fixed

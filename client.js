@@ -115,28 +115,30 @@ window.__ModuleLoader__.load({
 
     // ---- 店铺概况 ----
     // ---- 各商品运营情况（列表 + 点击打开详情）----
-    function BreakdownPanel({ summary, projects }) {
+    function BreakdownPanel({ summary, projects, channels }) {
       // 只看真正上过架（有 listing 记录）或有运营数据的商品，避免把渠道导入的零数据研究仓库当成"上架商品"
       const listedIds = new Set()
       for (const p of (projects || [])) if ((p.listings || []).length) listedIds.add(p.id)
       const pp = (summary?.perProject || []).filter(p => listedIds.has(p.projectId) || (p.channels && p.channels.length > 0))
       const [sel, setSel] = useState(null)
-      const chLabel = { 'ch-npmjs': 'npm', 'ch-npmmirror': '镜像', 'ch-github': 'GitHub', 'ch-dsh-market': 'DSH市场', 'ch-itch-io': 'itch', 'ch-steam': 'Steam' }
+      const chName = id => (channels || []).find(c => c.id === id)?.name || { 'ch-npmjs': 'npm', 'ch-npmmirror': 'npmmirror', 'ch-github': 'GitHub', 'ch-dsh-market': 'DSH市场', 'ch-itch-io': 'itch', 'ch-steam': 'Steam' }[id] || id
       const sorted = [...pp].sort((a, b) => (b.downloadsCumulative || 0) - (a.downloadsCumulative || 0))
       const cell = (v, color) => h('td', { style: { ...T.td, color: color || text, fontWeight: 600 } }, count(v))
       const detail = sel && h('div', { style: T.overlay, onClick: () => setSel(null) }, h('div', { style: T.drawer, onClick: e => e.stopPropagation() },
         h('div', { style: { display: 'flex', alignItems: 'center', marginBottom: '14px' } }, h('div', { style: { fontWeight: 700, fontSize: '16px' } }, sel.name), h('span', { style: { ...T.btnGhost, marginLeft: 'auto' }, onClick: () => setSel(null) }, '✕')),
         h('div', { style: { display: 'flex', gap: '22px', marginBottom: '16px' } },
-          [['下载', sel.downloadsCumulative, BRAND], ['浏览', sel.views, '#0ea5e9'], ['克隆', sel.clones, '#22a06b'], ['留言', sel.comments, '#f5a623']].map(([l, v, c]) => h('div', { key: l }, h('div', { style: { fontSize: '22px', fontWeight: 800, color: c } }, count(v)), h('div', { style: { fontSize: '11px', color: sub } }, l)))),
+          [['下载合计', sel.downloadsCumulative, BRAND], ['浏览', sel.views, '#0ea5e9'], ['克隆', sel.clones, '#22a06b'], ['留言', sel.comments, '#f5a623']].map(([l, v, c]) => h('div', { key: l }, h('div', { style: { fontSize: '22px', fontWeight: 800, color: c } }, count(v)), h('div', { style: { fontSize: '11px', color: sub } }, l)))),
         h('div', { style: T.panelTitle }, '分渠道明细'),
         h('table', { style: T.table },
           h('thead', null, h('tr', null, ['渠道', '下载', '市场下载', '昨日', '浏览', '克隆', '留言'].map(x => h('th', { key: x, style: T.th }, x)))),
           h('tbody', null, (sel.channels || []).map((c, i) => h('tr', { key: i },
-            h('td', { style: T.td }, h('span', { style: { ...T.badge, background: '#333', color: '#ddd' } }, chLabel[c.channelId] || c.channelId)),
+            h('td', { style: T.td }, h('span', { style: { ...T.badge, background: '#333', color: '#ddd' } }, chName(c.channelId))),
             h('td', { style: { ...T.td, fontWeight: 700 } }, count(c.downloads)),
             cell(c.marketDownloads, c.marketDownloads > 0 ? BRAND : sub),
             cell(c.downloadsYesterday, c.downloadsYesterday > 0 ? C.listed : sub),
-            cell(c.views), cell(c.clones), cell(c.comments)))))))
+            cell(c.views), cell(c.clones), cell(c.comments)))))),
+        h('div', { style: { fontSize: '11px', color: sub, marginTop: '10px', lineHeight: 1.7 } },
+          '说明：下载 = 各渠道下载量合计（npm 含命令行安装；npmmirror 为镜像渠道）；「市场下载」是 DSH 市场（awesome-dsh-plugin）侧的独立统计快照，可能滞后于 npm，不计入下载合计。浏览 / 克隆 / 留言来自 GitHub（留言 = issues + issue 评论 + Discussions）。'))
       return h('div', { style: T.panel },
         h('div', { style: T.panelTitle }, '📊 各商品运营情况', h('span', { style: { fontSize: '11px', color: sub, marginLeft: 'auto' } }, '点击商品行打开详情')),
         sorted.length === 0 ? h('div', { style: { color: sub, fontSize: '12px' } }, '暂无采集数据。') :
@@ -211,7 +213,7 @@ window.__ModuleLoader__.load({
                 h('div', { style: { borderLeft: '1px solid ' + border, paddingLeft: '14px' } }, h('div', { style: { ...T.statNum, color: s.delta > 0 ? C.listed : sub } }, change(s.delta)), h('div', { style: { fontSize: '10px', color: sub } }, s.deltaLabel)))
             : h('div', { style: { ...T.statNum, color: s.color } }, s.value),
           s.note ? h('div', { style: { fontSize: '10px', color: sub, marginTop: '3px' } }, s.note) : null))),
-        h(BreakdownPanel, { summary: data.summary, projects: data.projects }),
+        h(BreakdownPanel, { summary: data.summary, projects: data.projects, channels: data.channels }),
         h('div', { style: T.panel }, h('div', { style: T.panelTitle }, '⚠️ 待处理异常', anomalies.length ? h('span', { style: { ...T.badge, background: 'rgba(229,72,77,.12)', color: C.rejected } }, anomalies.length) : null),
           anomalies.length === 0 ? h('div', { style: { color: sub, fontSize: '12px' } }, '一切正常，暂无异常 🎉') :
           anomalies.map((a, i) => h('div', { key: i, style: { display: 'flex', gap: '8px', padding: '6px 0', borderBottom: '1px solid ' + border, fontSize: '12px' } }, h('span', { style: { color: C.rejected } }, '●'), h('span', null, { 'blocked-run': '发布阻断', 'rejected-listing': '上架被拒', 'expired-reminder': '提醒过期' }[a.kind] || a.kind), h('span', { style: { color: sub, marginLeft: 'auto' } }, a.projectId)))),
