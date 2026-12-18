@@ -5,6 +5,7 @@ import { genId, storeError } from './store.js'
 import { runChecker } from './checkers/index.js'
 import { templateFor } from './templates.js'
 import { executePublish } from './publish/index.js'
+import { isRemote } from './remote.js'
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -75,19 +76,41 @@ export class Pipeline {
     const channel = this._channelFor(def)
     step.status = 'running'; step.startedAt = now()
 
+    // 远程-only 项目：拉取 GitHub 源码快照，检查基于快照执行；
+    // 本地命令与对外发布步骤在远程模式下跳过（skipped 属 DONE_STEP，不阻断 run）。
+    let effProject = project
+    if (isRemote(project)) {
+      const root = await this.service.remote.ensureSnapshot(project)
+      effProject = { ...project, rootPath: root }
+    }
+    const skipReason = isRemote(project) && (
+      step.kind === 'cli' ? '远程仓库模式：不执行本地构建/测试命令（无本地工作区与依赖）'
+      : step.kind === 'auto-publish' ? '远程仓库模式：不执行对外发布步骤；如需真实发布请登记本地克隆后重跑'
+      : step.kind === 'auto-check' && ['git-clean', 'artifact-exists'].includes(def.checker) ? `远程仓库模式：${def.checker} 检查不适用（无本地工作区/构建产物）`
+      : null)
+    if (skipReason) {
+      step.status = 'skipped'
+      step.evidence = { kind: 'check', summary: skipReason, exitCode: 0, at: now() }
+      step.finishedAt = now()
+      this._unblockIfClear(run)
+      await this._maybeComplete(run, actor)
+      this.store.writeRun(run)
+      return step
+    }
+
     let evidence
     if (step.kind === 'auto-check') {
-      evidence = runChecker(def.checker, project, run, this.io)
+      evidence = runChecker(def.checker, effProject, run, this.io)
       step.status = evidence.exitCode === 0 ? 'passed' : 'failed'
     } else if (step.kind === 'cli') {
       if (this.confirmGates && !confirm) { step.status = 'pending'; throw storeError('CONFIRM_REQUIRED', `cli 步骤需 confirm：${def.command}`) }
-      const cmd = (def.command || '').replace(/\{root\}/g, project.rootPath).replace(/\{version\}/g, run.version)
-      const r = this.runCmd(cmd, project.rootPath)
+      const cmd = (def.command || '').replace(/\{root\}/g, effProject.rootPath).replace(/\{version\}/g, run.version)
+      const r = this.runCmd(cmd, effProject.rootPath)
       evidence = { kind: 'command', summary: `cli ${r.code === 0 ? '成功' : '失败'}：${cmd}`, exitCode: r.code, outputTail: r.out, command: cmd, at: now() }
       step.status = r.code === 0 ? 'passed' : 'failed'
     } else if (step.kind === 'auto-publish') {
       if (this.confirmGates && !confirm) { step.status = 'pending'; throw storeError('CONFIRM_REQUIRED', `发布步骤需 confirm：${def.publishAction}`) }
-      evidence = executePublish(def.publishAction, { project, run, channel, dryRun: this.dryRun })
+      evidence = executePublish(def.publishAction, { project: effProject, run, channel, dryRun: this.dryRun })
       if (evidence.code === 'ILLEGAL_ON_PROTECTED') { step.status = 'failed'; step.evidence = evidence; this._block(run, step); this.store.writeRun(run); throw storeError('ILLEGAL_ON_PROTECTED', evidence.summary) }
       step.status = evidence.exitCode === 0 ? 'passed' : 'failed'
     } else if (step.kind === 'manual') {
@@ -98,9 +121,14 @@ export class Pipeline {
     step.evidence = evidence
     step.finishedAt = now()
     if (step.status === 'failed' && def.blocking !== false) this._block(run, step)
-    else await this._maybeComplete(run, actor)
+    else { this._unblockIfClear(run); await this._maybeComplete(run, actor) }
     this.store.writeRun(run)
     return step
+  }
+
+  // 修复：步骤曾 failed 阻断 run 后重跑通过，run 不应滞留 blocked
+  _unblockIfClear(run) {
+    if (run.status === 'blocked' && !run.steps.some(s => s.status === 'failed')) run.status = 'running'
   }
 
   async completeManualStep(runId, stepName, result, note, actor = 'user') {
@@ -112,7 +140,7 @@ export class Pipeline {
     step.evidence = { kind: 'manual', summary: note || (result === 'passed' ? '人工完成' : '人工失败'), at: now() }
     step.finishedAt = now()
     if (step.status === 'failed' && (step._def?.blocking !== false)) this._block(run, step)
-    else await this._maybeComplete(run, actor)
+    else { this._unblockIfClear(run); await this._maybeComplete(run, actor) }
     this.store.writeRun(run)
     return step
   }
@@ -158,10 +186,14 @@ export class Pipeline {
     if (!run.steps.every(s => DONE_STEP.includes(s.status))) return
     run.status = 'done'; run.finishedAt = now()
     const project = this.service.getProject(run.projectId)
+    let effProject = project
+    if (isRemote(project)) {
+      try { effProject = { ...project, rootPath: await this.service.remote.ensureSnapshot(project) } } catch { /* 快照不可用时按原 rootPath 提取 */ }
+    }
     const files = run.steps.flatMap(s => s.evidence?.files || [])
     const release = {
       id: genId('rel'), projectId: run.projectId, runId: run.id, version: run.version,
-      changelog: extractChangelog(project, run.version), artifacts: files.map(p => ({ path: p })), releasedAt: now(),
+      changelog: extractChangelog(effProject, run.version), artifacts: files.map(p => ({ path: p })), releasedAt: now(),
     }
     await this.store.create('releases', release, actor, 'release')
     await this.service.transitionStage(run.projectId, 'operating', actor, 'run done').catch(() => {})

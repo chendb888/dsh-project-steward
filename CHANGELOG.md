@@ -3,6 +3,10 @@
 本文件记录 `@chendb888/dsh-project-steward`（项目管家）逐版本变更。
 格式参考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [SemVer](https://semver.org/)。
 
+## [0.3.3] - 2026-12-17
+
+- 补记：npm 已发布版本为 0.3.3；本仓库源码基线为 0.1.4，版本线待同步。此条目用于台账登记与上架记录，无新增源码变更。
+
 ## [0.1.4] - 2026-12-04
 
 ### Added

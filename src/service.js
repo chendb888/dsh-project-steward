@@ -2,6 +2,7 @@
 // 组装 Store + Registry，后续任务挂载 pipeline/listing/ops/collector/market。
 import { Store } from './store.js'
 import { Registry } from './registry.js'
+import { RemoteSource } from './remote.js'
 import { Pipeline } from './pipeline.js'
 import { ListingMgr } from './listing.js'
 import { Ops } from './ops.js'
@@ -17,6 +18,7 @@ export class StewardService {
     this.listeners = new Set()
     this.store = new Store(this.dataDir, { emit: e => this._broadcast(e) })
     this.registry = new Registry(this.store)
+    this.remote = new RemoteSource(this.store, opts)
     // 领域模块挂载
     this.ops = new Ops(this)
     this.listing = new ListingMgr(this)

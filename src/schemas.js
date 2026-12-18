@@ -62,6 +62,7 @@ export const Transition = z.object({ from: ListingStatus, to: ListingStatus, at:
 // ---- 实体 ----
 export const Project = z.object({
   id: id('p'), name: z.string().min(1).max(80), rootPath: z.string().min(1),
+  sourceMode: z.enum(['local', 'remote']).optional(), remoteRef: z.string().optional(),
   type: ProjectType, stage: Stage, owner: z.string().optional(), remote: z.string().optional(),
   tags: z.array(z.string()).default([]), notes: z.string().optional(), templateId: z.string().optional(),
   distribution: z.enum(['public', 'custom-private']).default('public'),
@@ -189,8 +190,9 @@ export const collections = {
 // ---- 工具入参 schema（三面共用）----
 export const inputs = {
   registerProject: z.object({
-    name: z.string().min(1).max(80), rootPath: z.string().min(1), type: ProjectType,
+    name: z.string().min(1).max(80), rootPath: z.string().min(1).optional(), type: ProjectType,
     tags: z.array(z.string()).optional(), notes: z.string().optional(), remote: z.string().optional(),
+    remoteRef: z.string().optional(), sourceMode: z.enum(['local', 'remote']).optional(),
   }),
   releaseStart: z.object({ projectId: z.string(), version: z.string().optional(), templateId: z.string().optional() }),
   releaseStep: z.object({ runId: z.string(), stepName: z.string(), confirm: z.boolean().optional() }),
