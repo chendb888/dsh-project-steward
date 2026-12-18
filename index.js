@@ -24,6 +24,9 @@ export function apply(ctx, config = {}) {
   // 定时运营采集（R9/R13：默认 60min）
   service.collector.start(config.collectIntervalMinutes ?? 60)
   disposers.push(() => service.collector.stop())
+  // 启动后立即补采一次（新上架的商品不必等到下一个 60min 周期）
+  const initialCollect = setTimeout(() => { service.collector.collectNow().catch(() => {}) }, 5000)
+  disposers.push(() => clearTimeout(initialCollect))
 
   return () => { for (const d of disposers) { try { d() } catch {} } }
 }

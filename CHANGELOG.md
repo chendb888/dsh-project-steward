@@ -3,6 +3,19 @@
 本文件记录 `@chendb888/dsh-project-steward`（项目管家）逐版本变更。
 格式参考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [SemVer](https://semver.org/)。
 
+## [0.1.8] - 2026-12-18
+
+### Fixed
+- **npmmirror 下载量采集**：改用 `registry.npmmirror.com/downloads/point/last-month/<pkg>`（此前读 registry 包元数据的 `downloads` 字段，恒为 0）。
+- **采集包名/仓库推导**：从项目 `remote`/`rootPath` 与上架 `platformUrl` 解析 npm 包名 / GitHub 仓库（项目改名或备注没有包名时不再漏采）；市场采集在包名为空时不再误匹配第一个条目。
+- **留言事件去重**：采集器除进程内 `_seen` 外再对比已落库 comment 事件，重启后不会重复追加同一留言。
+
+### Added
+- 宿主启动后 5 秒自动补采一次运营数据（新上架商品无需等下一个 60min 周期）。
+
+### Tests
+- `verify-remote.mjs` 新增 deriveMeta 与 npmmirror downloads API 检查（共 65 项 ALL PASS）。
+
 ## [0.1.7] - 2026-12-18
 
 ### Fixed

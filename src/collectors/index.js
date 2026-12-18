@@ -108,6 +108,7 @@ export const adapters = {
       for (const l of listings) {
         const pkg = l.pkgName || l.name || ''
         const short = pkg.split('/').pop()
+        if (!short) { metrics[l.id] = { downloads: 0, stars: 0, marketDownloads: 0 }; continue }
         const e = list.find(x => x.npm === pkg || (x.name || '').includes(short))
         metrics[l.id] = { downloads: 0, stars: e?.stars || 0, marketDownloads: e?.downloads || 0 }
       }
@@ -132,7 +133,8 @@ export const adapters = {
         const pkg = l.pkgName || l.name
         if (!pkg) continue
         try {
-          const r = await f(`https://registry.npmmirror.com/${encodeURIComponent(pkg)}`)
+          // npmmirror 下载量必须走 downloads API；registry 包元数据里没有 downloads 字段
+          const r = await f(`https://registry.npmmirror.com/downloads/point/last-month/${encodeURIComponent(pkg)}`)
           const j = await r.json()
           metrics[l.id] = { downloads: j.downloads || 0 }
         } catch { metrics[l.id] = {} }

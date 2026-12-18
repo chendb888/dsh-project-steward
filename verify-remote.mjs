@@ -1,6 +1,8 @@
 // 远程-only 模式独立验证（不触碰真实台账）：临时 dataDir + dryRun；含 npm 源快照、远程发布与一键上架（listing 自动迁移）。
 import { StewardService } from './src/service.js'
 import { isRemote, parseGitHubRepo, parseNpmSource, sameProjectIdentity } from './src/remote.js'
+import { adapters as collectors } from './src/collectors/index.js'
+import { deriveMeta } from './src/collector-sched.js'
 import { rmSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -188,6 +190,12 @@ check('远程 mirror-verify 真实执行通过', byR['mirror-verify']?.status ==
 const lR = svc3.store.list('listings').filter(l => l.projectId === pR.id)
 check('远程发布自动上架 npm + 镜像', lR.length === 2 && lR.every(l => l.status === 'listed'), lR.map(l => `${l.channelId}:${l.status}`).join(','))
 check('远程 run 完成', rR.status === 'done', rR.status)
+
+// 10. 采集器：元数据推导与 npmmirror 下载接口
+check('deriveMeta：npm URL 识别包名', deriveMeta({ remote: 'https://www.npmjs.com/package/dsh-application-blueprint-library' }).pkgName === 'dsh-application-blueprint-library')
+check('deriveMeta：GitHub URL 识别仓库', deriveMeta({ remote: 'https://github.com/chendb888/dsh-project-board' }).repo === 'chendb888/dsh-project-board')
+const mirrorRes = await collectors.mirror.fetch([{ id: 'lst-x', pkgName: '@chendb888/dsh-project-board' }], null, { fetch: async (url) => ({ json: async () => ({ downloads: String(url).includes('/downloads/point/last-month/') ? 331 : undefined }) }) })
+check('npmmirror 采集走 downloads API', mirrorRes.metrics['lst-x'].downloads === 331)
 
 rmSync(dataDir, { recursive: true, force: true })
 rmSync(dataDir2, { recursive: true, force: true })

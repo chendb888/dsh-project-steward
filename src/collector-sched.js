@@ -2,6 +2,7 @@
 import { CollectRun } from './schemas.js'
 import { genId } from './store.js'
 import { adapters as defaultAdapters } from './collectors/index.js'
+import { parseGitHubRepo, parseNpmSource } from './remote.js'
 
 const now = () => new Date().toISOString()
 
@@ -56,13 +57,18 @@ export class Collector {
     const items = listings.map(l => {
       const proj = this.service.getProject(l.projectId) || {}
       const meta = deriveMeta(proj)
+      const plat = String(l.platformUrl || '')
+      const npmFromPlat = parseNpmSource(plat)
+      const ghFromPlat = parseGitHubRepo(plat)
       // 发布日（含次日镜像滞后）：用于剔除自动化下载脉冲，估算真实下载
       const publishDays = new Set()
       for (const r of this.store.list('releases').filter(r => r.projectId === l.projectId)) {
         const d = (r.releasedAt || '').slice(0, 10)
         if (d) { publishDays.add(d); const nx = new Date(d + 'T00:00:00Z'); nx.setUTCDate(nx.getUTCDate() + 1); publishDays.add(nx.toISOString().slice(0, 10)) }
       }
-      return { id: l.id, name: l.platformUrl || l.id, pkgName: l.pkgName || meta.pkgName, repo: l.repo || meta.repo, healthUrl: l.healthUrl || meta.healthUrl, publishDays: [...publishDays] }
+      const pkgName = l.pkgName || meta.pkgName || (npmFromPlat && npmFromPlat.name) || undefined
+      const repo = l.repo || meta.repo || (ghFromPlat ? ghFromPlat.owner + '/' + ghFromPlat.repo : undefined)
+      return { id: l.id, name: l.platformUrl || l.id, pkgName, repo, healthUrl: l.healthUrl || meta.healthUrl, publishDays: [...publishDays] }
     })
     let result, lastErr
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -91,7 +97,9 @@ export class Collector {
     // 增量留言/付款
     const seenKey = channel.id
     const prev = this._seen[seenKey] || { comments: [], payments: [] }
-    const newComments = (result.comments || []).filter(c => !prev.comments.includes(c.id || c.text))
+    // 留言去重：除进程内 _seen 外，还要对比已落库的 comment 事件，避免重启后重复追加同一留言
+    const existingTexts = new Set(this.store.list('events').filter(e => e.kind === 'comment').map(e => String(e.text || '')))
+    const newComments = (result.comments || []).filter(c => !prev.comments.includes(c.id || c.text) && !existingTexts.has(String(c.text || '')))
     const newPayments = (result.payments || []).filter(p => !prev.payments.includes(p.id))
     this._seen[seenKey] = { comments: (result.comments || []).map(c => c.id || c.text), payments: (result.payments || []).map(p => p.id) }
     for (const c of newComments) {
@@ -115,15 +123,21 @@ export class Collector {
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 const backoff = attempt => Math.min(1000 * 2 ** attempt, 8000)
 
-// 从项目元数据推导采集所需的包名/仓库/健康地址
-function deriveMeta(proj) {
+// 从项目元数据推导采集所需的包名/仓库/健康地址（URL 优先：GitHub 仓库 URL / npm 包 URL 均可直接识别）
+export function deriveMeta(proj) {
   const out = {}
+  for (const u of [proj.remote, proj.rootPath].filter(Boolean)) {
+    const gh = parseGitHubRepo(u)
+    if (gh && !out.repo) out.repo = gh.owner + '/' + gh.repo
+    const npm = parseNpmSource(u)
+    if (npm && !out.pkgName) out.pkgName = npm.name
+  }
   const remote = proj.remote || ''
   const gh = remote.match(/github\.com[/:]([^/]+\/[^/]+?)(?:\.git)?$/)
-  if (gh) out.repo = gh[1]
+  if (gh && !out.repo) out.repo = gh[1]
   const notes = (proj.notes || '') + ' ' + (proj.name || '')
   const pkg = notes.match(/@[\w.-]+\/[\w.-]+/) || notes.match(/\b(dsh-[\w-]+)\b/)
-  if (pkg) out.pkgName = pkg[0]
+  if (pkg && !out.pkgName) out.pkgName = pkg[0]
   if (proj.healthUrl) out.healthUrl = proj.healthUrl
   return out
 }
