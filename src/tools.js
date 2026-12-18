@@ -35,7 +35,7 @@ export function buildTools(service) {
     },
     {
       name: 'steward_register',
-      description: '登记一个项目进管家。本地项目传 rootPath=本地路径；远程-only 项目（无本地源码）传 rootPath=GitHub 仓库 URL 即可，检查基于自动拉取的源码快照执行。',
+      description: '登记一个项目进管家。本地项目传 rootPath=本地路径；远程-only 项目（无本地源码）传 rootPath=GitHub 仓库 URL 或 npm 包 URL（如 https://www.npmjs.com/package/<name>）即可，检查与发布基于自动拉取的源码快照执行。',
       parameters: { type: 'object', properties: { name: { type: 'string' }, rootPath: { type: 'string' }, type: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } }, notes: { type: 'string' }, remote: { type: 'string' }, remoteRef: { type: 'string' }, sourceMode: { type: 'string', enum: ['local', 'remote'] } }, required: ['name', 'type'], additionalProperties: false },
       execute: async args => guard(inputs.registerProject, args, d => service.registerProject(d, 'agent')),
     },

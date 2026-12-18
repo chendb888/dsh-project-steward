@@ -4,6 +4,15 @@
 
 > 像经营百货商店一样管理你全部**软件项目**的发布、上架与运营。一个 DSH 插件：分区货架看板 + 全自动发布 + 定时运营采集 + 市场竞品情报 + 全项目文档标准。
 
+## 0.1.6 更新说明
+
+- **一键上架（远程-only）**：不需要本地代码——项目源码在 GitHub 仓库或 npm 包上即可登记并跑完整发布上架流水线：
+  `steward_register`（`rootPath` 传 GitHub 仓库 URL 或 `https://www.npmjs.com/package/<name>`）→ `steward_release_auto`（一键执行全部步骤）。
+- 远程模式真实发布：`npm-publish`（快照内真实发布，同版本已存在自动跳过）、`mirror-verify`（npmmirror 真实校验）、`github-release`（GitHub Release）、`market-pr`（awesome-dsh-plugin 条目 PR）、`github-push`（GitHub 源视为已在 GitHub）。
+- 发布完成后自动创建/迁移上架记录（listing）：发布成功的渠道自动 `submitted → listed`，市场 PR 停在「审核中」；必需材料自动补齐，缺失则保持 draft 并记录事件。
+- 修复 issue #1：`@local/dsh-project-steward` 硬编码改为 `@chendb888/dsh-project-steward`，npm 安装即可加载；宿主 `dryRun` 配置透传。
+- `verify-remote.mjs` 验证扩充至 58 项检查。
+
 ## 0.1.5 更新说明
 
 - **远程-only 项目支持**：可直接用 GitHub URL（https://github.com/owner/repo）登记项目，无需本地克隆；发布流程快照远程仓库文档与源码并执行 version-consistency/changelog/readme/secrets 检查，本地步骤（git-clean/build/test/npm-publish 等）自动跳过。
@@ -38,7 +47,7 @@ dsh plugin --profile web add @chendb888/dsh-project-steward
 2. 「🔌 从发布渠道导入」扫描你的 npm/GitHub 已上架商品 → 勾选导入货架。
 3. 「🛒 商品货架」查看分区货架；点商品看详情（上架渠道/发布记录/竞品研判）。
 4. 「📊 市场情报」扫描对比竞品 + 市场空白。
-5. 对话中可用 `steward_*` 工具：`steward_release_start`（全自动发布）、`steward_doc_update_image`（生成版本更新图）、`steward_market_compare`（竞品研判）等。
+5. 对话中可用 `steward_*` 工具：`steward_release_auto`（一键发布上架）、`steward_release_start`（发起全自动发布）、`steward_doc_update_image`（生成版本更新图）、`steward_market_compare`（竞品研判）等。
 
 「店铺概况」显示在售商品和渠道上架记录数。npm 下载显示近 30 天总量及最近报告日下载量，包含命令行安装。GitHub 浏览和克隆使用 14 天流量窗口。总数和明细显示精确数值，汇总字段缺失时使用商品上架记录和渠道明细计算。项目管家的中文界面保留原文，避免浏览器翻译改写实时数据。
 

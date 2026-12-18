@@ -56,7 +56,7 @@ export class Registry {
   async register(input, actor = 'user') {
     // 远程-only 项目：rootPath 可省略，以 remote 仓库 URL 作为源码来源
     const rawRoot = input.rootPath || input.remote
-    if (!rawRoot) throw storeError('INVALID_INPUT', '需要 rootPath 或 remote（远程-only 项目传 GitHub 仓库 URL 即可，无需本地源码）')
+    if (!rawRoot) throw storeError('INVALID_INPUT', '需要 rootPath 或 remote（远程-only 项目传 GitHub 仓库 URL 或 npm 包 URL 即可，无需本地源码）')
     const rootPath = this._normalizeRoot(rawRoot)
     this._dupCheck(rootPath)
     const sourceMode = input.sourceMode || (/^https?:\/\//i.test(rootPath) ? 'remote' : 'local')

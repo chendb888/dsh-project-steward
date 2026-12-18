@@ -22,7 +22,7 @@ export class StewardService {
     // 领域模块挂载
     this.ops = new Ops(this)
     this.listing = new ListingMgr(this)
-    this.pipeline = new Pipeline(this, { dryRun: opts.dryRun ?? true, confirmGates: opts.confirmGates ?? false })
+    this.pipeline = new Pipeline(this, { dryRun: opts.dryRun ?? true, confirmGates: opts.confirmGates ?? false, publishIo: opts.publishIo, io: opts.io, runCmd: opts.runCmd })
     this.market = new Market(this, { fetch: opts.fetch })
     this.docs = new Docs(this)
     this.channelImport = new ChannelImport(this)

@@ -2,7 +2,7 @@
  *  仅 require('react')。容器继承宿主 --dsw-alias-* 令牌；店铺品牌色用固定橙（ artwork 自有色）。
  *  conversation.view 货架页签 + conversation.input.dock 常驻迷你条。 */
 window.__ModuleLoader__.load({
-  id: '@local/dsh-project-steward',
+  id: '@chendb888/dsh-project-steward',
   factory(require) {
     const React = require('react')
     const { useState, useEffect, useCallback } = React

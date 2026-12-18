@@ -1,6 +1,6 @@
 - insert:
     - id: project-steward
-      name: '@local/dsh-project-steward'
+      name: '@chendb888/dsh-project-steward'
       config:
         dataDir: 'E:\项目管家\data'
         collectIntervalMinutes: 60

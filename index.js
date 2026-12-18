@@ -10,7 +10,7 @@ export const inject = ['tools', 'webServer']
 
 export function apply(ctx, config = {}) {
   const dataDir = config.dataDir || join(process.cwd(), 'data')
-  const service = new StewardService({ dataDir, collectIntervalMinutes: config.collectIntervalMinutes ?? 60, confirmGates: config.confirmGates ?? false })
+  const service = new StewardService({ dataDir, collectIntervalMinutes: config.collectIntervalMinutes ?? 60, confirmGates: config.confirmGates ?? false, dryRun: config.dryRun ?? true })
 
   const disposers = []
   disposers.push(registerStewardTools(ctx, service))

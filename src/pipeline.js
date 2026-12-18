@@ -28,6 +28,7 @@ export class Pipeline {
     this.dryRun = opts.dryRun ?? true
     this.confirmGates = opts.confirmGates ?? false
     this.io = opts.io
+    this.publishIo = opts.publishIo
     this.runCmd = opts.runCmd || defaultRunCmd
   }
 
@@ -41,7 +42,17 @@ export class Pipeline {
     return rels.map(r => r.version).sort(semverCompare).pop()
   }
 
-  async startRun({ projectId, version, templateId, allowRegression, reason }, actor = 'agent') {
+  // 远程-only 项目的默认版本 = 快照 package.json 的 version（没有本地源码可 bump）
+  async _snapshotVersion(project) {
+    if (!isRemote(project)) return null
+    try {
+      const root = await this.service.remote.ensureSnapshot(project)
+      const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+      return pkg && pkg.version ? String(pkg.version) : null
+    } catch { return null }
+  }
+
+  async startRun({ projectId, version, templateId, allowRegression, reason, dryRun }, actor = 'agent') {
     const project = this.service.getProject(projectId)
     if (!project) throw storeError('NOT_FOUND', `项目 ${projectId} 不存在`)
     if (!ALLOWED_STAGE.includes(project.stage)) throw storeError('ILLEGAL_STAGE', `项目阶段 ${project.stage} 不允许发起发布`)
@@ -49,7 +60,7 @@ export class Pipeline {
     // 版本：缺省自动 bump patch（R21）
     const latest = this._latestVersion(projectId)
     let ver = version
-    if (!ver) ver = latest ? bumpPatch(latest) : '0.1.0'
+    if (!ver) ver = (await this._snapshotVersion(project)) || (latest ? bumpPatch(latest) : '0.1.0')
     if (latest && semverCompare(ver, latest) <= 0 && !allowRegression) throw storeError('VERSION_REGRESSION', `版本 ${ver} 不高于最近 ${latest}（需 allowRegression+reason）`)
     if (latest && semverCompare(ver, latest) <= 0 && allowRegression && !reason) throw storeError('INVALID_INPUT', '版本倒退豁免需 reason')
     const tpl = (templateId && this.store.get('templates', templateId)) || templateFor(project.type, this.store.list('templates'))
@@ -57,7 +68,7 @@ export class Pipeline {
     const run = {
       id: genId('run'), projectId, version: ver, templateId: tpl.id, status: 'running',
       steps: tpl.steps.map(sd => ({ name: sd.name, kind: sd.kind, status: 'pending', _def: sd })),
-      startedAt: now(),
+      startedAt: now(), ...(typeof dryRun === 'boolean' ? { dryRun } : {}),
     }
     this.store.writeRun(run)
     await this.service.transitionStage(projectId, 'releasing', actor, 'startRun').catch(() => {})
@@ -76,8 +87,9 @@ export class Pipeline {
     const channel = this._channelFor(def)
     step.status = 'running'; step.startedAt = now()
 
-    // 远程-only 项目：拉取 GitHub 源码快照，检查基于快照执行；
-    // 本地命令与对外发布步骤在远程模式下跳过（skipped 属 DONE_STEP，不阻断 run）。
+    // 远程-only 项目：拉取源快照（GitHub 仓库 / npm 包），检查与发布基于快照执行；
+    // 无本地工作区的步骤（cli 构建/测试、git-clean、artifact-exists）在远程模式下跳过；
+    // 对外发布步骤照常执行（npm-publish/mirror-verify/github-release/market-pr…）。
     let effProject = project
     if (isRemote(project)) {
       const root = await this.service.remote.ensureSnapshot(project)
@@ -85,7 +97,6 @@ export class Pipeline {
     }
     const skipReason = isRemote(project) && (
       step.kind === 'cli' ? '远程仓库模式：不执行本地构建/测试命令（无本地工作区与依赖）'
-      : step.kind === 'auto-publish' ? '远程仓库模式：不执行对外发布步骤；如需真实发布请登记本地克隆后重跑'
       : step.kind === 'auto-check' && ['git-clean', 'artifact-exists'].includes(def.checker) ? `远程仓库模式：${def.checker} 检查不适用（无本地工作区/构建产物）`
       : null)
     if (skipReason) {
@@ -110,9 +121,9 @@ export class Pipeline {
       step.status = r.code === 0 ? 'passed' : 'failed'
     } else if (step.kind === 'auto-publish') {
       if (this.confirmGates && !confirm) { step.status = 'pending'; throw storeError('CONFIRM_REQUIRED', `发布步骤需 confirm：${def.publishAction}`) }
-      evidence = executePublish(def.publishAction, { project: effProject, run, channel, dryRun: this.dryRun })
+      evidence = await executePublish(def.publishAction, { project: effProject, run, channel, dryRun: run.dryRun ?? this.dryRun, io: this.publishIo })
       if (evidence.code === 'ILLEGAL_ON_PROTECTED') { step.status = 'failed'; step.evidence = evidence; this._block(run, step); this.store.writeRun(run); throw storeError('ILLEGAL_ON_PROTECTED', evidence.summary) }
-      step.status = evidence.exitCode === 0 ? 'passed' : 'failed'
+      step.status = evidence.skipped ? 'skipped' : (evidence.exitCode === 0 ? 'passed' : 'failed')
     } else if (step.kind === 'manual') {
       step.evidence = { kind: 'manual', summary: def.guide || '等待人工回填', at: now() }
       this.store.writeRun(run)
@@ -195,9 +206,37 @@ export class Pipeline {
       id: genId('rel'), projectId: run.projectId, runId: run.id, version: run.version,
       changelog: extractChangelog(effProject, run.version), artifacts: files.map(p => ({ path: p })), releasedAt: now(),
     }
-    await this.store.create('releases', release, actor, 'release')
+    const createdRelease = await this.store.create('releases', release, actor, 'release')
+    // 一键上架：发布成功的 auto-publish 动作自动建/迁移 listing（draft→submitted→listed）
+    await this._autoList(run, createdRelease, effProject, project, actor).catch(() => {})
     await this.service.transitionStage(run.projectId, 'operating', actor, 'run done').catch(() => {})
     this._emit({ type: 'steward/run-finished', runId: run.id, projectId: run.projectId, status: 'done', version: run.version })
+  }
+
+  // 发布完成后按 auto-publish 步骤的 evidence 自动上架对应渠道：
+  //   evidence.published → 直接 listed（npm/GitHub/镜像等平台即时生效的渠道）
+  //   evidence.submitted → submitted（市场 PR 等需要平台审核的渠道，留在"审核中"）
+  //   dry-run / skipped 无 published 标记 → 不产生上架记录
+  async _autoList(run, release, effProject, project, actor) {
+    const results = []
+    for (const step of run.steps) {
+      if (step.kind !== 'auto-publish') continue
+      const evd = step.evidence || {}
+      if (!evd.published && !evd.submitted) continue
+      const def = step._def || {}
+      const channel = this._channelFor(def)
+      if (!channel) continue
+      try {
+        const r = await this.service.listing.autoListFromPublish({
+          project, channel, release, action: def.publishAction, evidence: evd, rootPath: effProject.rootPath, actor,
+        })
+        results.push({ channelId: channel.id, action: def.publishAction, ...r })
+      } catch (e) {
+        results.push({ channelId: channel.id, action: def.publishAction, error: String(e.message || e) })
+      }
+    }
+    if (results.length) this._emit({ type: 'steward/auto-listing', runId: run.id, results })
+    return results
   }
 }
 

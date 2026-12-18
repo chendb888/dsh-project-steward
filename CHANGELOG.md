@@ -3,6 +3,23 @@
 本文件记录 `@chendb888/dsh-project-steward`（项目管家）逐版本变更。
 格式参考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [SemVer](https://semver.org/)。
 
+## [0.1.6] - 2026-12-18
+
+### Added
+- **npm 源远程-only 项目**：`rootPath` 可为 `https://www.npmjs.com/package/<name>`（含 scoped、`/v/<version>`）或 `https://registry.npmjs.org/<name>` URL；发布流水线自动下载 npm tarball 源码快照（缺省取 `dist-tags.latest`，可用 `remoteRef`/URL 指定版本），无需本地克隆。
+- **远程模式真实发布**：auto-publish 步骤不再跳过——`npm-publish` 在快照执行真实 `npm publish`（同版本已存在则跳过；远程快照加 `--ignore-scripts`）；`mirror-verify` 真实校验 npmmirror 已同步；`github-release` 通过 GitHub API 创建 Release；`market-pr` 自动向 awesome-dsh-plugin 提交/更新条目 PR；`github-push` 对远程 GitHub 源视为已在 GitHub（skipped+published）。
+- **一键上架（listing 自动迁移）**：run 完成后按 auto-publish 结果自动创建上架记录并迁移 `submitted → listed`（市场 PR 停在 submitted 等审核）；材料自动补齐（README/CHANGELOG/LICENSE/icon/description 等），缺必需材料保持 draft 并记事件。
+- 新增 `steward_release_auto` 工具：一键发起 run 并顺序执行全部步骤（遇阻断/manual 步骤停下）。
+- `steward_release_start` 新增 `dryRun` / `allowRegression` / `reason` 参数；远程项目缺省版本取快照 `package.json` 版本。
+
+### Fixed
+- **包名硬编码修复（issue #1）**：`cordis.patch.yml` 与 `client.js` 由 `@local/dsh-project-steward` 改为 `@chendb888/dsh-project-steward`，npm 安装后即可加载。
+- 宿主入口透传 `dryRun` 配置（此前 `config.dryRun` 不生效，管线固定 dry-run）。
+
+### Changed
+- 远程模式仅跳过 `cli`（build/test）与 `git-clean`/`artifact-exists` 等依赖本地工作区的步骤；检查与发布步骤照常执行。
+- `verify-remote.mjs` 扩充至 58 项检查（npm 源快照、远程 dry-run/真实发布、自动上架、模板、材料自动补齐等）。
+
 ## [0.1.5] - 2026-12-18
 
 ### Added

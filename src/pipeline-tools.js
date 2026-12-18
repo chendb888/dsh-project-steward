@@ -14,9 +14,27 @@ export function buildPipelineTools(service) {
   return [
     {
       name: 'steward_release_start',
-      description: '发起全自动发布 run（版本缺省自动 bump patch）。',
-      parameters: { type: 'object', properties: { projectId: { type: 'string' }, version: { type: 'string' }, templateId: { type: 'string' } }, required: ['projectId'], additionalProperties: false },
+      description: '发起全自动发布 run（版本缺省：远程项目取源码快照版本，本地项目自动 bump patch）。dryRun 缺省走配置。',
+      parameters: { type: 'object', properties: { projectId: { type: 'string' }, version: { type: 'string' }, templateId: { type: 'string' }, dryRun: { type: 'boolean' }, allowRegression: { type: 'boolean' }, reason: { type: 'string' } }, required: ['projectId'], additionalProperties: false },
       execute: async args => guard(inputs.releaseStart, args, d => need(service).startRun(d, 'agent')),
+    },
+    {
+      name: 'steward_release_auto',
+      description: '一键发布上架：发起 run 并自动顺序执行全部步骤（遇阻断/需人工回填的 manual 步骤停下），发布成功后自动创建/迁移对应渠道的上架记录。远程-only 项目（GitHub 仓库 URL / npm 包 URL）无需本地代码。',
+      parameters: { type: 'object', properties: { projectId: { type: 'string' }, version: { type: 'string' }, templateId: { type: 'string' }, dryRun: { type: 'boolean' }, allowRegression: { type: 'boolean' }, reason: { type: 'string' } }, required: ['projectId'], additionalProperties: false },
+      execute: async args => guard(inputs.releaseAuto, args, async d => {
+        const p = need(service)
+        const run = await p.startRun(d, 'agent')
+        for (let i = 0; i < 64; i++) {
+          const cur = p.getRun(run.id)
+          if (['blocked', 'done', 'cancelled'].includes(cur.status)) break
+          const next = cur.steps.find(s => s.status === 'pending')
+          if (!next) break
+          try { await p.executeStep(run.id, next.name, { confirm: true }, 'agent') } catch (e) { try { await p.executeStep(run.id, next.name, { confirm: true }, 'agent') } catch { break } }
+          if (next.kind === 'manual') break
+        }
+        return { run: p.getRun(run.id), listings: service.store.list('listings').filter(l => l.projectId === d.projectId) }
+      }),
     },
     {
       name: 'steward_release_step',

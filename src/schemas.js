@@ -45,6 +45,9 @@ export const Evidence = z.object({
   kind: z.enum(['check', 'command', 'manual']), summary: z.string(),
   exitCode: z.number().int().optional(), outputTail: z.string().max(4096).optional(),
   files: z.array(z.string()).optional(), command: z.string().optional(), at: iso,
+  // 发布联动标记（auto-publish 步骤结果 → 自动上架）：
+  skipped: z.boolean().optional(), dryRun: z.boolean().optional(),
+  published: z.boolean().optional(), submitted: z.boolean().optional(),
 })
 export const StepDef = z.object({
   name: z.string(), kind: StepKind, checker: z.string().optional(), command: z.string().optional(),
@@ -194,7 +197,14 @@ export const inputs = {
     tags: z.array(z.string()).optional(), notes: z.string().optional(), remote: z.string().optional(),
     remoteRef: z.string().optional(), sourceMode: z.enum(['local', 'remote']).optional(),
   }),
-  releaseStart: z.object({ projectId: z.string(), version: z.string().optional(), templateId: z.string().optional() }),
+  releaseStart: z.object({
+    projectId: z.string(), version: z.string().optional(), templateId: z.string().optional(),
+    dryRun: z.boolean().optional(), allowRegression: z.boolean().optional(), reason: z.string().optional(),
+  }),
+  releaseAuto: z.object({
+    projectId: z.string(), version: z.string().optional(), templateId: z.string().optional(),
+    dryRun: z.boolean().optional(), allowRegression: z.boolean().optional(), reason: z.string().optional(),
+  }),
   releaseStep: z.object({ runId: z.string(), stepName: z.string(), confirm: z.boolean().optional() }),
   releaseManual: z.object({ runId: z.string(), stepName: z.string(), result: z.enum(['passed', 'failed']), note: z.string() }),
   releaseWaive: z.object({ runId: z.string(), stepName: z.string(), reason: z.string().min(1) }),
