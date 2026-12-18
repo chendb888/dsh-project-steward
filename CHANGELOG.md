@@ -3,6 +3,19 @@
 本文件记录 `@chendb888/dsh-project-steward`（项目管家）逐版本变更。
 格式参考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [SemVer](https://semver.org/)。
 
+## [0.1.5] - 2026-12-18
+
+### Added
+- **远程-only 项目支持**：rootPath 为 GitHub URL（https://github.com/owner/repo）的项目无需本地克隆——发布流程对远程仓库做快照（package.json/README/CHANGELOG/locale/icon/src）并执行 version-consistency/changelog/readme/secrets 检查；git-clean/build/test/npm-publish/mirror-verify/github-push/market-pr 自动标记 skipped。
+- 新增 `scripts/verify-remote.mjs` 端到端验证脚本（29 检查项）：远程 URL 解析/快照缓存/步骤跳过/检查器执行/豁免链路/阶段流转/非法 URL 拒绝。
+- 新增 `.gitignore`（node_modules/、package-lock.json），保证本地开发目录通过 git-clean 硬门禁。
+
+### Changed
+- verify-remote.mjs 版本常青化：版本号改从快照 package.json 动态读取，run 终态按远程文档是否已含当前版本条件化（含则直接完成，不含则走豁免链路），不再硬编码版本号。
+
+### Notes
+- npm 版本线自 0.1.4 继续：下方 [0.3.3] 条目为台账占位补记（未在 npm 发布过）；本次 0.1.5 为 npm 实际发布版本，完成版本线同步。
+
 ## [0.3.3] - 2026-12-17
 
 - 补记：npm 已发布版本为 0.3.3；本仓库源码基线为 0.1.4，版本线待同步。此条目用于台账登记与上架记录，无新增源码变更。

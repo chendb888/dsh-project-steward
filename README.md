@@ -4,6 +4,12 @@
 
 > 像经营百货商店一样管理你全部**软件项目**的发布、上架与运营。一个 DSH 插件：分区货架看板 + 全自动发布 + 定时运营采集 + 市场竞品情报 + 全项目文档标准。
 
+## 0.1.5 更新说明
+
+- **远程-only 项目支持**：可直接用 GitHub URL（https://github.com/owner/repo）登记项目，无需本地克隆；发布流程快照远程仓库文档与源码并执行 version-consistency/changelog/readme/secrets 检查，本地步骤（git-clean/build/test/npm-publish 等）自动跳过。
+- 新增 `scripts/verify-remote.mjs` 端到端验证脚本（29 检查项，版本常青化，随仓库版本自动适配）。
+- 新增 `.gitignore`；npm 版本线自 0.1.4 继续（下方 0.3.3 为台账占位补记，未在 npm 发布）。
+
 ## 0.3.3 更新说明
 
 - 补记版本：npm 已发布 0.3.3；本仓库源码基线 0.1.4，版本线待同步。本条目用于台账登记与上架记录。

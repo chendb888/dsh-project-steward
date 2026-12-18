@@ -42,7 +42,10 @@ const root2 = await svc.remote.ensureSnapshot(p2)
 check('缓存复用同一路径', root2 === root)
 
 // 5. 端到端 run：逐步执行，验证跳过/执行/完成
-const run = await svc.pipeline.startRun({ projectId: p2.id, version: '0.1.4' }, 'verify')
+const pkgSnap = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+const ver = pkgSnap.version
+check('快照版本可读', /^\d+\.\d+\.\d+$/.test(ver), ver)
+const run = await svc.pipeline.startRun({ projectId: p2.id, version: ver }, 'verify')
 check('run 启动', run.status === 'running' && run.steps.length === 11)
 const expectSkip = new Set(['git-clean', 'build', 'test', 'npm-publish', 'mirror-verify', 'github-push', 'market-pr'])
 for (const st of run.steps) {
@@ -54,13 +57,18 @@ for (const n of expectSkip) check(`跳过 ${n}`, byName[n]?.status === 'skipped'
 for (const n of ['version-consistency', 'changelog-nonempty', 'readme-exists', 'secrets-check']) {
   check(`执行 ${n}`, ['passed', 'failed'].includes(byName[n]?.status), `${byName[n]?.status}: ${(byName[n]?.evidence?.summary || '').slice(0, 80)}`)
 }
-// 远程 README(a2737a9) 不含 0.1.4 更新说明 → readme-exists 正确阻断；走豁免链路完成 run
-check('readme-exists 阻断 run', r.status === 'blocked', r.status)
-for (const s of r.steps.filter(x => x.status === 'failed')) {
-  await svc.pipeline.waiveStep(run.id, s.name, '远程仓库 README 未含该版本说明（本地已补未推送），豁免', 'verify')
+// 常青：远程文档已含当前版本 → run 直接完成；否则 readme-exists 正确阻断 → 走豁免链路完成
+const readmeSnap = readFileSync(join(root, 'README.md'), 'utf8')
+if (!readmeSnap.includes(ver)) {
+  check('readme-exists 阻断 run', r.status === 'blocked', r.status)
+  for (const s of r.steps.filter(x => x.status === 'failed')) {
+    await svc.pipeline.waiveStep(run.id, s.name, `远程仓库文档未含版本 ${ver} 说明，豁免`, 'verify')
+  }
+} else {
+  check('远程文档已含当前版本，run 未被阻断', r.status !== 'blocked', r.status)
 }
 const r2 = svc.pipeline.getRun(run.id)
-check('豁免后 run 完成 done', r2.status === 'done', r2.status)
+check('run 终态 done', r2.status === 'done', r2.status)
 const rel = svc.store.list('releases').find(x => x.projectId === p2.id)
 check('release 生成', !!rel, rel?.version)
 check('changelog 从快照提取', !!rel?.changelog && !rel.changelog.startsWith('release '), (rel?.changelog || '').slice(0, 60))
