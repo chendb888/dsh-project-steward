@@ -63,6 +63,51 @@ export function remoteSourceKind(project) {
   return null
 }
 
+// 同一项目的跨渠道身份键：GitHub owner/repo、npm 包名、短名、本地目录名
+// 用于"从发布渠道导入/登记"去重，避免同一插件以 npm URL / GitHub URL / 本地克隆被登记多次。
+function shortNameOf(name) {
+  return String(name || '').toLowerCase().replace(/[（(][^)）]*[)）]/g, '').trim().split('/').pop()
+}
+export function projectIdentities(p) {
+  const keys = new Set()
+  if (!p) return keys
+  for (const u of [p.rootPath, p.remote].filter(Boolean).map(String)) {
+    const gh = parseGitHubRepo(u)
+    if (gh) {
+      const full = (gh.owner + '/' + gh.repo).toLowerCase()
+      keys.add('github:' + full)
+      keys.add('name:' + gh.repo.toLowerCase())
+    }
+    const npm = parseNpmSource(u)
+    if (npm) {
+      const nm = npm.name.toLowerCase()
+      keys.add('npm:' + nm)
+      keys.add('name:' + shortNameOf(npm.name))
+      const m = /^@([^/]+)\/(.+)$/.exec(nm)
+      if (m) keys.add('github:' + m[1] + '/' + m[2]) // scoped 包名与 GitHub owner/repo 通常一致
+    }
+  }
+  const root = String(p.rootPath || '')
+  if (root && !/^https?:\/\//i.test(root)) {
+    const base = root.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || ''
+    if (base) keys.add('name:' + base.toLowerCase())
+  }
+  const cleaned = String(p.name || '').toLowerCase().replace(/[（(][^)）]*[)）]/g, '').trim()
+  if (cleaned) {
+    const short = cleaned.split('/').pop()
+    if (short) keys.add('name:' + short)
+    if (/^[a-z0-9_.-]+\/[a-z0-9_.-]+$/.test(cleaned)) keys.add('github:' + cleaned)
+    if (cleaned.startsWith('@')) keys.add('npm:' + cleaned)
+  }
+  return keys
+}
+export function sameProjectIdentity(a, b) {
+  if (!a || !b) return false
+  const ka = projectIdentities(a)
+  for (const k of projectIdentities(b)) if (ka.has(k)) return true
+  return false
+}
+
 // 从项目 / 快照 package.json 找出 GitHub 仓库 { owner, repo }（市场 PR、GitHub Release 等用）
 export function githubRepoFor(project, snapshotRoot) {
   const direct = parseGitHubRepo(project?.rootPath) || parseGitHubRepo(project?.remote)

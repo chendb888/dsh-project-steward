@@ -3,6 +3,15 @@
 本文件记录 `@chendb888/dsh-project-steward`（项目管家）逐版本变更。
 格式参考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [SemVer](https://semver.org/)。
 
+## [0.1.7] - 2026-12-18
+
+### Fixed
+- **跨渠道重复登记**：`steward_register` 与「从发布渠道导入」新增跨渠道身份去重（GitHub owner/repo、npm 包名/scope、本地目录名）；同一插件不会因 npm URL / GitHub URL / 本地克隆被登记成多个项目（此前的 @chendb888/dsh-project-steward 双条目、以及多次渠道扫描产生的 research 重复项由此而来）。
+- **仪表盘「各商品运营情况」**：只列出有上架记录或有运营数据的商品，不再把零数据的研究仓库列为商品。
+
+### Tests
+- `verify-remote.mjs` 新增 4 项跨渠道身份去重检查（共 62 项 ALL PASS）。
+
 ## [0.1.6] - 2026-12-18
 
 ### Added

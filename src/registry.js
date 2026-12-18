@@ -3,6 +3,7 @@ import { readdirSync, existsSync, statSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { Project, stageTransitions } from './schemas.js'
 import { genId, storeError } from './store.js'
+import { sameProjectIdentity } from './remote.js'
 
 const DEFAULT_EXCLUDE = new Set([
   'Games', 'SteamLibrary', 'WeGameApps', 'Program Files', 'Program Files (x86)', 'ProgramData',
@@ -59,6 +60,9 @@ export class Registry {
     if (!rawRoot) throw storeError('INVALID_INPUT', '需要 rootPath 或 remote（远程-only 项目传 GitHub 仓库 URL 或 npm 包 URL 即可，无需本地源码）')
     const rootPath = this._normalizeRoot(rawRoot)
     this._dupCheck(rootPath)
+    // 跨渠道身份去重：同一插件不要因为 npm URL / GitHub URL / 本地克隆各登记一份
+    const clash = this.store.list('projects').find(p => sameProjectIdentity(p, { name: input.name, rootPath, remote: input.remote }))
+    if (clash) throw storeError('DUPLICATE', `已存在同一项目：${clash.name} (${clash.id})`)
     const sourceMode = input.sourceMode || (/^https?:\/\//i.test(rootPath) ? 'remote' : 'local')
     const now = new Date().toISOString()
     const project = {

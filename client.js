@@ -115,8 +115,11 @@ window.__ModuleLoader__.load({
 
     // ---- 店铺概况 ----
     // ---- 各商品运营情况（列表 + 点击打开详情）----
-    function BreakdownPanel({ summary }) {
-      const pp = summary?.perProject || []
+    function BreakdownPanel({ summary, projects }) {
+      // 只看真正上过架（有 listing 记录）或有运营数据的商品，避免把渠道导入的零数据研究仓库当成"上架商品"
+      const listedIds = new Set()
+      for (const p of (projects || [])) if ((p.listings || []).length) listedIds.add(p.id)
+      const pp = (summary?.perProject || []).filter(p => listedIds.has(p.projectId) || (p.channels && p.channels.length > 0))
       const [sel, setSel] = useState(null)
       const chLabel = { 'ch-npmjs': 'npm', 'ch-npmmirror': '镜像', 'ch-github': 'GitHub', 'ch-dsh-market': 'DSH市场', 'ch-itch-io': 'itch', 'ch-steam': 'Steam' }
       const sorted = [...pp].sort((a, b) => (b.downloadsCumulative || 0) - (a.downloadsCumulative || 0))
@@ -208,7 +211,7 @@ window.__ModuleLoader__.load({
                 h('div', { style: { borderLeft: '1px solid ' + border, paddingLeft: '14px' } }, h('div', { style: { ...T.statNum, color: s.delta > 0 ? C.listed : sub } }, change(s.delta)), h('div', { style: { fontSize: '10px', color: sub } }, s.deltaLabel)))
             : h('div', { style: { ...T.statNum, color: s.color } }, s.value),
           s.note ? h('div', { style: { fontSize: '10px', color: sub, marginTop: '3px' } }, s.note) : null))),
-        h(BreakdownPanel, { summary: data.summary }),
+        h(BreakdownPanel, { summary: data.summary, projects: data.projects }),
         h('div', { style: T.panel }, h('div', { style: T.panelTitle }, '⚠️ 待处理异常', anomalies.length ? h('span', { style: { ...T.badge, background: 'rgba(229,72,77,.12)', color: C.rejected } }, anomalies.length) : null),
           anomalies.length === 0 ? h('div', { style: { color: sub, fontSize: '12px' } }, '一切正常，暂无异常 🎉') :
           anomalies.map((a, i) => h('div', { key: i, style: { display: 'flex', gap: '8px', padding: '6px 0', borderBottom: '1px solid ' + border, fontSize: '12px' } }, h('span', { style: { color: C.rejected } }, '●'), h('span', null, { 'blocked-run': '发布阻断', 'rejected-listing': '上架被拒', 'expired-reminder': '提醒过期' }[a.kind] || a.kind), h('span', { style: { color: sub, marginLeft: 'auto' } }, a.projectId)))),

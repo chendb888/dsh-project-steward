@@ -3,6 +3,7 @@ import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { genId, storeError } from './store.js'
+import { sameProjectIdentity } from './remote.js'
 
 const defaultFetch = (...a) => globalThis.fetch(...a)
 const now = () => new Date().toISOString()
@@ -47,8 +48,9 @@ export class ChannelImport {
       const key = f.name.toLowerCase()
       if (seen.has(key)) continue
       seen.add(key)
-      const matched = existing.find(p => p.remote === f.url || p.name === f.name || f.name.includes(p.name))
-      candidates.push({ ...f, alreadyRegistered: !!matched, matchedProjectId: matched?.id || null, localRoot: this._matchLocal(f.name) })
+      const localRoot = this._matchLocal(f.name)
+      const matched = existing.find(p => sameProjectIdentity(p, { name: f.name, remote: f.url, rootPath: localRoot || f.url }))
+      candidates.push({ ...f, alreadyRegistered: !!matched, matchedProjectId: matched?.id || null, localRoot })
     }
     return candidates
   }
@@ -71,13 +73,7 @@ export class ChannelImport {
   // 导入一个渠道商品为纳管项目 + 上架记录
   async importProduct(candidate, actor = 'user') {
     const rootPath = candidate.localRoot || candidate.url // 无本地源时用 remote URL（远程-only）
-    const candRepo = (candidate.url.match(/github\.com[/:]([^/]+\/[^/]+?)(?:\.git)?$/)?.[1] || '').toLowerCase()
-    const candShort = candidate.name.split('/').pop().toLowerCase()
-    let project = this.service.listProjects().find(p => {
-      const pRepo = ((p.remote || '').match(/github\.com[/:]([^/]+\/[^/]+?)(?:\.git)?$/)?.[1] || '').toLowerCase()
-      const pShort = (p.name || '').split('/').pop().toLowerCase()
-      return p.remote === candidate.url || p.name === candidate.name || (candRepo && pRepo === candRepo) || (pRepo && pRepo.split('/')[1] === candShort) || (pShort && pShort === candShort)
-    })
+    let project = this.service.listProjects().find(p => sameProjectIdentity(p, { name: candidate.name, remote: candidate.url, rootPath: candidate.localRoot || candidate.url }))
     if (!project) {
       const type = candidate.source === 'npm' ? 'dsh-plugin' : 'research'
       project = await this.service.registerProject({ name: candidate.name, rootPath, type, remote: candidate.url, notes: candidate.description, tags: [candidate.source] }, actor)

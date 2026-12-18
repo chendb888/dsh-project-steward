@@ -1,6 +1,6 @@
 // 远程-only 模式独立验证（不触碰真实台账）：临时 dataDir + dryRun；含 npm 源快照、远程发布与一键上架（listing 自动迁移）。
 import { StewardService } from './src/service.js'
-import { isRemote, parseGitHubRepo, parseNpmSource } from './src/remote.js'
+import { isRemote, parseGitHubRepo, parseNpmSource, sameProjectIdentity } from './src/remote.js'
 import { rmSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -24,6 +24,15 @@ check('npm 版本 URL', parseNpmSource('https://www.npmjs.com/package/is-number/
 check('registry URL', parseNpmSource('https://registry.npmjs.org/@chendb888/dsh-project-steward')?.name === '@chendb888/dsh-project-steward')
 check('非 npm URL → null', parseNpmSource('https://example.com/package/x') === null)
 
+// 1c. 跨渠道身份去重
+const idNpm = { name: '@chendb888/dsh-project-steward', rootPath: 'https://www.npmjs.com/package/@chendb888/dsh-project-steward', remote: 'https://www.npmjs.com/package/@chendb888/dsh-project-steward' }
+const idLocal = { name: '@chendb888/dsh-project-steward（本地源码）', rootPath: 'E:\\dsh-project-steward', remote: 'https://github.com/chendb888/dsh-project-steward' }
+const idGh = { name: 'chendb888/dsh-project-steward', rootPath: 'https://github.com/chendb888/dsh-project-steward', remote: 'https://github.com/chendb888/dsh-project-steward' }
+const idOther = { name: 'chendb888/dsh-project-board', rootPath: 'https://github.com/chendb888/dsh-project-board' }
+check('同一插件 npm 源 ↔ 本地克隆 判为同一项目', sameProjectIdentity(idNpm, idLocal))
+check('同一插件 GitHub 源 ↔ 本地克隆 判为同一项目', sameProjectIdentity(idGh, idLocal))
+check('不同插件不判为同一项目', !sameProjectIdentity(idNpm, idOther))
+
 const svc = new StewardService({ dataDir, dryRun: true })
 
 // 2. 注册：仅 remote URL（rootPath 省略）
@@ -36,6 +45,8 @@ check('无 rootPath/remote 报错', await svc.registerProject({ name: 'x', type:
 // 3. 注册：rootPath=URL（旧数据兼容）
 const p2 = await svc.registerProject({ name: 'verify-remote-b', rootPath: 'https://github.com/chendb888/dsh-project-steward', type: 'dsh-plugin' }, 'verify')
 check('URL rootPath → sourceMode=remote', p2.sourceMode === 'remote')
+const dupErr = await svc.registerProject({ name: 'steward-dup', rootPath: 'https://www.npmjs.com/package/@chendb888/dsh-project-steward', type: 'dsh-plugin' }, 'verify').then(() => null, e => e)
+check('跨渠道重复登记被拒（npm URL vs 已登记 GitHub 源）', dupErr?.code === 'DUPLICATE', dupErr?.code)
 
 // 4. GitHub 快照拉取
 const root = await svc.remote.ensureSnapshot(p2)
