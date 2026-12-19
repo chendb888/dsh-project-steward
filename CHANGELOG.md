@@ -3,6 +3,13 @@
 本文件记录 `@chendb888/dsh-project-steward`（项目管家）逐版本变更。
 格式参考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [SemVer](https://semver.org/)。
 
+## [0.1.21] - 2026-12-18
+
+### Added
+- **恢复「留言板」入口**：销售统计抽屉的「留言」指标卡、分渠道明细 GitHub 行的留言数、各商品运营表的留言数、商品详情抽屉顶部的「💬 留言板」按钮均可点击打开留言板。
+- 留言板列出该商品（可按渠道筛选）的 GitHub issues / issue 评论 / Discussions 留言：文本、时间、数据来源说明，并带「查看原帖 →」跳转原链接。
+- 新增接口 `GET /project-steward/api/comments?projectId=&channelId=&listingId=&limit=`；`ops.commentList` 支持 `channelId` 过滤（通过 listing 映射）。
+
 ## [0.1.20] - 2026-12-18
 
 ### Changed

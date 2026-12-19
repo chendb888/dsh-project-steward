@@ -34,9 +34,13 @@ export class Ops {
     return this.store.create('events', OpsEvent.parse(e), actor, 'event-add')
   }
 
-  commentList({ projectId, listingId, limit = 50 } = {}) {
+  commentList({ projectId, channelId, listingId, limit = 50 } = {}) {
     let arr = this.store.list('events').filter(e => e.kind === 'comment')
     if (projectId) arr = arr.filter(e => e.projectId === projectId)
+    if (channelId) {
+      const ids = new Set(this.store.list('listings').filter(l => l.channelId === channelId).map(l => l.id))
+      arr = arr.filter(e => ids.has(e.listingId))
+    }
     if (listingId) arr = arr.filter(e => e.listingId === listingId)
     return arr.sort((a, b) => b.at.localeCompare(a.at)).slice(0, limit)
   }

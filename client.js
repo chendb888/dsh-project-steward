@@ -113,6 +113,32 @@ window.__ModuleLoader__.load({
     const statusOf = p => { const ls = p.listings || []; if (ls.some(l => l.status === 'listed')) return 'listed'; if (ls.some(l => l.status === 'reviewing' || l.status === 'submitted')) return 'reviewing'; if (ls.some(l => l.status === 'rejected')) return 'rejected'; if (ls.some(l => l.status === 'delisted')) return 'delisted'; return 'draft' }
     const Thumb = ({ p, size }) => { const m = TYPE_META[p.type] || { icon: '📦', color: '#8c8c8c' }; const st = statusOf(p); return h('div', { style: { ...T.thumb, width: size || 104, height: size || 104, background: 'linear-gradient(135deg,' + m.color + ',' + m.color + 'cc)' } }, m.icon, h('span', { style: { ...T.statusDot, background: C[st] } })) }
 
+    // ---- 留言板（GitHub issues / issue 评论 / Discussions）----
+    function CommentsBoard({ projectId, projectName, channelId, channelName, onClose }) {
+      const [list, setList] = useState(null)
+      useEffect(() => {
+        const q = '/project-steward/api/comments?projectId=' + encodeURIComponent(projectId) + (channelId ? '&channelId=' + encodeURIComponent(channelId) : '') + '&limit=100'
+        api(q).then(j => setList(Array.isArray(j.comments) ? j.comments : [])).catch(() => setList([]))
+      }, [projectId, channelId])
+      return h('div', { style: { ...T.overlay, zIndex: 1100 }, onClick: onClose }, h('div', { style: { ...T.modal, width: '560px' }, onClick: e => e.stopPropagation() },
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '10px' } },
+          h('div', { style: { fontWeight: 700, fontSize: '16px' } }, '💬 留言板'),
+          h('span', { style: { fontSize: '12px', color: sub } }, projectName + (channelName ? ' · ' + channelName : ' · 全部渠道')),
+          h('span', { style: { ...T.btnGhost, marginLeft: 'auto', padding: '4px 12px' }, onClick: onClose }, '✕')),
+        h('div', { style: { fontSize: '11px', color: sub, marginBottom: '10px' } }, '数据来源：GitHub issues + issue 评论 + Discussions 讨论；点「查看原帖 →」跳转对应页面。'),
+        !list ? h('div', { style: T.empty }, '加载中…') : list.length === 0 ? h('div', { style: T.empty }, '暂无留言') :
+        h('div', { style: { maxHeight: '55vh', overflowY: 'auto' } }, list.map(c => {
+          const txt = String(c.text || '')
+          const url = (txt.match(/https?:\/\/[^\s]+/) || [])[0] || ''
+          const clean = url ? txt.replace(url, '').trim() : txt
+          return h('div', { key: c.id, style: { padding: '9px 6px', borderBottom: '1px solid ' + border, fontSize: '12px' } },
+            h('div', { style: { lineHeight: 1.65, color: text } }, clean || '（空）'),
+            h('div', { style: { display: 'flex', gap: '10px', alignItems: 'center', marginTop: '4px', fontSize: '10.5px', color: sub } },
+              h('span', null, String(c.at || '').slice(0, 16).replace('T', ' ')),
+              url ? h('a', { href: url, target: '_blank', rel: 'noreferrer', style: { color: BRAND, textDecoration: 'none' } }, '查看原帖 →') : null))
+        }))))
+    }
+
     // ---- 店铺概况 ----
     // ---- 各商品运营情况（列表 + 点击打开详情）----
     function BreakdownPanel({ summary, projects, channels }) {
@@ -121,6 +147,7 @@ window.__ModuleLoader__.load({
       for (const p of (projects || [])) if ((p.listings || []).length) listedIds.add(p.id)
       const pp = (summary?.perProject || []).filter(p => listedIds.has(p.projectId) || (p.channels && p.channels.length > 0))
       const [sel, setSel] = useState(null)
+      const [board, setBoard] = useState(null)
       const chName = id => (channels || []).find(c => c.id === id)?.name || { 'ch-npmjs': 'npm', 'ch-npmmirror': 'npmmirror', 'ch-github': 'GitHub', 'ch-dsh-market': 'DSH市场', 'ch-itch-io': 'itch', 'ch-steam': 'Steam' }[id] || id
       const isMarketCh = id => (channels || []).find(c => c.id === id)?.category === 'plugin-market'
       const sorted = [...pp].sort((a, b) => (b.downloadsCumulative || 0) - (a.downloadsCumulative || 0))
@@ -133,9 +160,9 @@ window.__ModuleLoader__.load({
           h('span', { style: { ...T.badge, background: BRAND_SOFT, color: BRAND } }, '销售统计'),
           h('span', { style: { ...T.btnGhost, padding: '4px 12px', marginLeft: 'auto' }, onClick: () => setSel(null) }, '✕')),
         h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(4,minmax(0,1fr))', gap: '10px', marginBottom: '18px' } },
-          [['下载合计', sel.downloadsCumulative, BRAND], ['浏览', sel.views, '#0ea5e9'], ['克隆', sel.clones, '#22a06b'], ['留言', sel.comments, '#f5a623']].map(([l, v, c]) => h('div', { key: l, style: { background: layer2, border: '1px solid ' + border, borderRadius: '10px', padding: '10px 12px' } },
+          [['下载合计', sel.downloadsCumulative, BRAND], ['浏览', sel.views, '#0ea5e9'], ['克隆', sel.clones, '#22a06b'], ['留言', sel.comments, '#f5a623']].map(([l, v, c]) => h('div', { key: l, style: { background: layer2, border: '1px solid ' + border, borderRadius: '10px', padding: '10px 12px', cursor: l === '留言' ? 'pointer' : 'default' }, onClick: l === '留言' ? () => setBoard({ projectId: sel.projectId, projectName: sel.name }) : undefined },
             h('div', { style: { fontSize: '11px', color: sub, marginBottom: '4px' } }, l),
-            h('div', { style: { fontSize: '22px', fontWeight: 800, color: c, fontVariantNumeric: 'tabular-nums', lineHeight: 1.2 } }, count(v))))),
+            h('div', { style: { fontSize: '22px', fontWeight: 800, color: c, fontVariantNumeric: 'tabular-nums', lineHeight: 1.2 } }, count(v)), l === '留言' ? h('div', { style: { fontSize: '10px', color: sub } }, '点击查看留言板 →') : null))),
         h('div', { style: T.panelTitle }, '分渠道明细'),
         h('div', { style: { border: '1px solid ' + border, borderRadius: '12px', overflow: 'hidden', background: bg } },
           h('table', { style: { ...T.table, tableLayout: 'fixed' } },
@@ -151,7 +178,8 @@ window.__ModuleLoader__.load({
                 cat === 'npm-registry' ? numTd(c.downloadsYesterday, c.downloadsYesterday > 0 ? C.listed : sub) : dashTd,
                 cat === 'source-repo' ? numTd(c.views) : dashTd,
                 cat === 'source-repo' ? numTd(c.clones) : dashTd,
-                cat === 'source-repo' ? numTd(c.comments) : dashTd)
+                cat === 'source-repo' ? h('td', { style: { ...T.td, padding: '10px 8px', textAlign: 'right', cursor: 'pointer' }, title: '点击查看该渠道留言板', onClick: () => setBoard({ projectId: sel.projectId, projectName: sel.name, channelId: c.channelId, channelName: chName(c.channelId) }) },
+                  h('span', { style: { color: (c.comments || 0) > 0 ? BRAND : sub, fontWeight: 700, fontVariantNumeric: 'tabular-nums', textDecoration: 'underline dotted', textUnderlineOffset: '2px' } }, count(c.comments))) : dashTd)
             })))),
         h('div', { style: { fontSize: '10.5px', color: sub, marginTop: '12px', lineHeight: 1.7, padding: '0 2px' } },
           '下载合计 = 各渠道「下载」列之和（npm 含命令行安装；npmmirror 为镜像渠道；DSH市场 为官方插件市场统计快照）。昨日取 npm 官方最新报告日（有 1 天延迟）。浏览/克隆/留言来自 GitHub；「—」表示该渠道不提供该指标。')))
@@ -165,9 +193,12 @@ window.__ModuleLoader__.load({
             h('tbody', null, sorted.map((p, i) => h('tr', { key: p.projectId, style: { cursor: 'pointer', background: i === 0 ? BRAND_SOFT : (i % 2 ? 'transparent' : 'rgba(127,127,127,.04)') }, onClick: () => setSel(p) },
               h('td', { style: { ...T.td, padding: '10px 12px', fontWeight: 700 } }, h('span', { style: { color: sub, fontSize: '11px', marginRight: '6px', fontVariantNumeric: 'tabular-nums' } }, '#' + (i + 1)), p.name, i === 0 ? ' 🏆' : ''),
               h('td', { style: { ...T.td, padding: '10px 12px', textAlign: 'right', fontWeight: 800, color: BRAND, fontVariantNumeric: 'tabular-nums' } }, count(p.downloadsCumulative)),
-              tdNum(p.views), tdNum(p.clones), tdNum(p.comments),
+              tdNum(p.views), tdNum(p.clones),
+              h('td', { style: { ...T.td, padding: '10px 12px', textAlign: 'right', cursor: 'pointer' }, title: '点击查看留言板', onClick: e => { e.stopPropagation(); setBoard({ projectId: p.projectId, projectName: p.name }) } },
+                h('span', { style: { color: (p.comments || 0) > 0 ? BRAND : text, fontWeight: 600, fontVariantNumeric: 'tabular-nums', textDecoration: 'underline dotted', textUnderlineOffset: '2px' } }, count(p.comments))),
               h('td', { style: { ...T.td, padding: '10px 12px', textAlign: 'right' } }, h('span', { style: { color: BRAND, fontSize: '12px' } }, '详情 →'))))))),
-        detail)
+        detail,
+        board ? h(CommentsBoard, { ...board, onClose: () => setBoard(null) }) : null)
     }
 
     function dashboardMetric(summary, field, channelField = field) {
@@ -483,12 +514,13 @@ window.__ModuleLoader__.load({
     // ---- 商品详情抽屉 ----
     function DetailDrawer({ p, onClose, channels }) {
       const [detail, setDetail] = useState(null)
+      const [board, setBoard] = useState(null)
       useEffect(() => { api('/project-steward/api/project?id=' + encodeURIComponent(p.id)).then(setDetail).catch(() => {}) }, [p.id])
       const vl = { 'worth-continuing': '🟢 值得继续', 'needs-differentiation': '🟡 需差异化', 'red-ocean-caution': '🔴 红海慎入' }
       const chName = id => (channels || []).find(c => c.id === id)?.name || id
       const st = statusOf(p)
-      return h('div', { style: { ...T.overlay, justifyContent: 'flex-end' }, onClick: onClose }, h('div', { style: T.drawer, onClick: e => e.stopPropagation() },
-        h('div', { style: { display: 'flex', gap: '12px', alignItems: 'center', marginBottom: '16px' } }, h(Thumb, { p, size: 56 }), h('div', null, h('div', { style: { fontWeight: 700, fontSize: '16px' } }, p.name), h('div', { style: { fontSize: '12px', color: sub } }, (TYPE_META[p.type] || {}).label + ' · ' + ((p.lastRelease && p.lastRelease.version) || '未发布'))), h('span', { style: { ...T.btnGhost, marginLeft: 'auto' }, onClick: onClose }, '✕')),
+      return h(React.Fragment, null, h('div', { style: { ...T.overlay, justifyContent: 'flex-end' }, onClick: onClose }, h('div', { style: T.drawer, onClick: e => e.stopPropagation() },
+        h('div', { style: { display: 'flex', gap: '12px', alignItems: 'center', marginBottom: '16px' } }, h(Thumb, { p, size: 56 }), h('div', null, h('div', { style: { fontWeight: 700, fontSize: '16px' } }, p.name), h('div', { style: { fontSize: '12px', color: sub } }, (TYPE_META[p.type] || {}).label + ' · ' + ((p.lastRelease && p.lastRelease.version) || '未发布'))), h('span', { style: { ...T.btnGhost, marginLeft: 'auto' }, onClick: () => setBoard({ projectId: p.id, projectName: p.name }) }, '💬 留言板'), h('span', { style: { ...T.btnGhost }, onClick: onClose }, '✕')),
         h('div', { style: { ...T.badge, background: (C[st] || C.draft) + '22', color: C[st] || C.draft, marginBottom: '16px' } }, STATUS_LABEL[st]),
         !detail ? h('div', { style: T.empty }, '加载中…') : h('div', null,
           h('div', { style: T.panelTitle }, '上架渠道'), detail.listings.length ? detail.listings.map(l => h('div', { key: l.id, style: { fontSize: '12px', padding: '4px 0' } }, chName(l.channelId) + ' · ' + (STATUS_LABEL[l.status] || l.status))) : h('div', { style: { fontSize: '12px', color: sub } }, '尚未上架'),
@@ -500,7 +532,7 @@ window.__ModuleLoader__.load({
             h('div', { style: { fontWeight: 600 } }, 'v' + r.version + ' · ' + r.status + (r.startedAt ? ' · ' + String(r.startedAt).slice(5, 16).replace('T', ' ') : '')),
             h('div', { style: { fontSize: '10.5px', color: sub, marginTop: '2px', lineHeight: 1.6 } }, (r.steps || []).map(s => s.name + ':' + s.status).join(' · ')))) : h('div', { style: { fontSize: '12px', color: sub } }, '暂无发布 run'),
           h('div', { style: T.panelTitle }, '竞品研判'), detail.marketReport ? h('div', null, h('div', { style: { fontWeight: 700 } }, vl[detail.marketReport.verdict] || detail.marketReport.verdict), h('div', { style: { fontSize: '12px', color: sub, marginTop: '4px' } }, detail.marketReport.summary)) : h('div', { style: { fontSize: '12px', color: sub } }, '尚未扫描竞品'),
-          h('div', { style: T.panelTitle }, '最近事件'), detail.events.slice(0, 8).map(e => h('div', { key: e.id, style: { fontSize: '11px', padding: '3px 0', color: sub } }, e.kind + ' · ' + e.text)))))
+          h('div', { style: T.panelTitle }, '最近事件'), detail.events.slice(0, 8).map(e => h('div', { key: e.id, style: { fontSize: '11px', padding: '3px 0', color: sub } }, e.kind + ' · ' + e.text))))), board ? h(CommentsBoard, { ...board, onClose: () => setBoard(null) }) : null)
     }
 
     // ---- 设置页 ----

@@ -234,6 +234,13 @@ export function registerRoutes(ctx, service) {
     try { sendJson(res, 200, { ok: true, result: await service.channelImport.importProduct(b.candidate, 'user') }) }
     catch (e) { sendJson(res, 200, { ok: false, error: { code: e.code || 'ERROR', message: String(e.message || e) } }) }
   })
+  reg('/project-steward/api/comments', (req, res) => {
+    if (!guard(req, res)) return
+    const q = query(req)
+    const limit = Math.min(200, Math.max(1, Number(q.get('limit')) || 50))
+    const comments = service.ops.commentList({ projectId: q.get('projectId') || undefined, channelId: q.get('channelId') || undefined, listingId: q.get('listingId') || undefined, limit })
+    sendJson(res, 200, { ok: true, comments })
+  })
 }
 
 function latestByChannel(metrics) {
