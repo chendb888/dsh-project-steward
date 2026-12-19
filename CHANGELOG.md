@@ -3,6 +3,13 @@
 本文件记录 `@chendb888/dsh-project-steward`（项目管家）逐版本变更。
 格式参考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [SemVer](https://semver.org/)。
 
+## [0.1.11] - 2026-12-18
+
+### Fixed
+- **DSH 市场数据计入统计**：`plugin-market` 采集器把官方市场（awesome-dsh-plugin.com/plugins.json）的下载量写入 `downloads`（同时保留 `marketDownloads`），DSH市场渠道行的「下载」列不再恒为 0，「下载合计」= 各渠道下载列之和。
+- 客户端明细同步调整：去掉与合计不一致的独立「市场侧统计」行，改为口径说明（DSH市场为官方市场安装量快照，与 npm 时段可能不同、存在重叠）。
+- `verify-remote.mjs` 新增 DSH市场采集器检查（共 66 项 ALL PASS）。
+
 ## [0.1.10] - 2026-12-18
 
 ### Fixed

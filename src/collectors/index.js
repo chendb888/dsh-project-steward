@@ -110,7 +110,9 @@ export const adapters = {
         const short = pkg.split('/').pop()
         if (!short) { metrics[l.id] = { downloads: 0, stars: 0, marketDownloads: 0 }; continue }
         const e = list.find(x => x.npm === pkg || (x.name || '').includes(short))
-        metrics[l.id] = { downloads: 0, stars: e?.stars || 0, marketDownloads: e?.downloads || 0 }
+        // DSH 市场渠道的下载量计入 downloads（合计= 分渠道下载之和）；市场侧快照同时保留 marketDownloads
+        const marketDownloads = e?.downloads || 0
+        metrics[l.id] = { downloads: marketDownloads, stars: e?.stars || 0, marketDownloads }
       }
       return { metrics, comments: [], payments: [] }
     },
