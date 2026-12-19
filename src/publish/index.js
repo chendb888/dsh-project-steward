@@ -200,12 +200,19 @@ export async function executePublish(action, { project, run, channel, dryRun = t
 
   if (action === 'npm-publish') {
     const pkg = readPkg(root)
-    if (remote && pkg && run.version && pkg.version !== run.version) {
-      // 远程快照：把发布版本对齐 run.version（只改缓存快照，不触碰用户仓库）
-      pkg.version = run.version
-      writeFileSync(join(root, 'package.json'), JSON.stringify(pkg, null, 2) + '\n', 'utf8')
+    if (pkg?.name && String(pkg.name).startsWith('@local/')) {
+      return ev(`npm-publish：package.json 的 name=${pkg.name} 是开发名（@local/…），请改为发布名再发布`, { exitCode: 1 })
     }
-    if (remote && pkg?.name && await npmVersionExists(fetchImpl, pkg.name, run.version)) {
+    if (pkg && run.version && pkg.version !== run.version) {
+      if (remote) {
+        // 远程快照：把发布版本对齐 run.version（只改缓存快照，不触碰用户仓库）
+        pkg.version = run.version
+        writeFileSync(join(root, 'package.json'), JSON.stringify(pkg, null, 2) + '\n', 'utf8')
+      } else {
+        return ev(`npm-publish：package.json 版本 ${pkg.version} ≠ 目标版本 ${run.version}`, { exitCode: 1 })
+      }
+    }
+    if (pkg?.name && run.version && await npmVersionExists(fetchImpl, pkg.name, run.version)) {
       return ev(`npm-publish：npm 上已存在 ${pkg.name}@${run.version}，跳过重复发布`, { exitCode: 0, skipped: true, published: true, command: `npm view ${pkg.name}@${run.version}` })
     }
     const args = ['publish', '--registry=https://registry.npmjs.org', '--access=public']

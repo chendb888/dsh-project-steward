@@ -209,6 +209,7 @@ export const inputs = {
   releaseManual: z.object({ runId: z.string(), stepName: z.string(), result: z.enum(['passed', 'failed']), note: z.string() }),
   releaseWaive: z.object({ runId: z.string(), stepName: z.string(), reason: z.string().min(1) }),
   releaseCancel: z.object({ runId: z.string(), reason: z.string().min(1) }),
+  deployAll: z.object({ projectId: z.string().optional(), version: z.string().optional(), dryRun: z.boolean().optional() }),
   listingCreate: z.object({ projectId: z.string(), channelId: z.string(), releaseId: z.string() }),
   listingUpdate: z.object({ listingId: z.string(), to: ListingStatus, note: z.string().optional(), platformUrl: z.string().optional() }),
   channelAdd: z.object({ name: z.string().min(1), category: ChannelCategory, materialTemplate: z.array(MaterialItem).optional(), credentialRef: CredentialRef.optional(), url: z.string().optional() }),

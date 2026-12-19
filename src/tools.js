@@ -46,6 +46,12 @@ export function buildTools(service) {
       execute: async args => ok(service.scanCandidates(args.roots, { exclude: args.exclude })),
     },
     {
+      name: 'steward_deploy_all',
+      description: '一键部署全市场：把项目（缺省=全部项目）部署/上架到当前全部 active 渠道（npm 发布、npmmirror 镜像核验、GitHub、DSH 市场…），自动创建上架记录并刷新运营数据。',
+      parameters: { type: 'object', properties: { projectId: { type: 'string' }, version: { type: 'string' }, dryRun: { type: 'boolean' } }, additionalProperties: false },
+      execute: async args => guard(inputs.deployAll, args, d => service.deployAll(d, 'agent')),
+    },
+    {
       name: 'steward_overview',
       description: '全店概览：项目计数/阶段分布/异常聚合/最近活动。只读。',
       parameters: { type: 'object', properties: {}, additionalProperties: false },

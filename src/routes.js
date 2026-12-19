@@ -99,6 +99,15 @@ export function registerRoutes(ctx, service) {
     try { const run = await service.pipeline.startRun(b, 'user'); sendJson(res, 200, { ok: true, run }) }
     catch (e) { sendJson(res, 200, { ok: false, error: { code: e.code || 'ERROR', message: String(e.message || e) } }) }
   })
+  reg('/project-steward/api/deploy-all', async (req, res) => {
+    if (!guard(req, res)) return
+    if (req.method !== 'POST') return sendJson(res, 405, { error: 'method-not-allowed' })
+    try {
+      const b = await body(req)
+      const result = await service.deployAll({ projectId: b.projectId, version: b.version, dryRun: b.dryRun }, 'user')
+      sendJson(res, 200, { ok: true, result })
+    } catch (e) { sendJson(res, 200, { ok: false, error: { code: e.code || 'ERROR', message: String(e.message || e) } }) }
+  })
   reg('/project-steward/api/scan', async (req, res) => {
     if (!guard(req, res)) return
     const b = await body(req)

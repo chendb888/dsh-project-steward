@@ -137,7 +137,7 @@ window.__ModuleLoader__.load({
             cell(c.downloadsYesterday, c.downloadsYesterday > 0 ? C.listed : sub),
             cell(c.views), cell(c.clones), cell(c.comments)))))),
         h('div', { style: { fontSize: '11px', color: sub, marginTop: '10px', lineHeight: 1.7 } },
-          '说明：下载合计 = 下表「下载」列之和。npm 含命令行安装；npmmirror 为镜像渠道；DSH市场 为 DSH 官方插件市场（awesome-dsh-plugin.com）的安装量快照（与 npm 统计时段可能不同、存在重叠）。浏览 / 克隆 / 留言来自 GitHub（留言 = issues + issue 评论 + Discussions）。'))
+          '说明：下载合计 = 下表「下载」列之和。npm 含命令行安装；npmmirror 为镜像渠道；DSH市场 为 DSH 官方插件市场（awesome-dsh-plugin.com）的安装量快照，官方暂未出数时按同源 npm 近 30 天下载回填（与 npm 统计时段可能不同、存在重叠）。浏览 / 克隆 / 留言来自 GitHub（留言 = issues + issue 评论 + Discussions）。'))
       return h('div', { style: T.panel },
         h('div', { style: T.panelTitle }, '📊 各商品运营情况', h('span', { style: { fontSize: '11px', color: sub, marginLeft: 'auto' } }, '点击商品行打开详情')),
         sorted.length === 0 ? h('div', { style: { color: sub, fontSize: '12px' } }, '暂无采集数据。') :
@@ -479,16 +479,17 @@ window.__ModuleLoader__.load({
     }
 
     // ---- 商品详情抽屉 ----
-    function DetailDrawer({ p, onClose }) {
+    function DetailDrawer({ p, onClose, channels }) {
       const [detail, setDetail] = useState(null)
       useEffect(() => { api('/project-steward/api/project?id=' + encodeURIComponent(p.id)).then(setDetail).catch(() => {}) }, [p.id])
       const vl = { 'worth-continuing': '🟢 值得继续', 'needs-differentiation': '🟡 需差异化', 'red-ocean-caution': '🔴 红海慎入' }
+      const chName = id => (channels || []).find(c => c.id === id)?.name || id
       const st = statusOf(p)
       return h('div', { style: { ...T.overlay, justifyContent: 'flex-end' }, onClick: onClose }, h('div', { style: T.drawer, onClick: e => e.stopPropagation() },
         h('div', { style: { display: 'flex', gap: '12px', alignItems: 'center', marginBottom: '16px' } }, h(Thumb, { p, size: 56 }), h('div', null, h('div', { style: { fontWeight: 700, fontSize: '16px' } }, p.name), h('div', { style: { fontSize: '12px', color: sub } }, (TYPE_META[p.type] || {}).label + ' · ' + ((p.lastRelease && p.lastRelease.version) || '未发布'))), h('span', { style: { ...T.btnGhost, marginLeft: 'auto' }, onClick: onClose }, '✕')),
         h('div', { style: { ...T.badge, background: (C[st] || C.draft) + '22', color: C[st] || C.draft, marginBottom: '16px' } }, STATUS_LABEL[st]),
         !detail ? h('div', { style: T.empty }, '加载中…') : h('div', null,
-          h('div', { style: T.panelTitle }, '上架渠道'), detail.listings.length ? detail.listings.map(l => h('div', { key: l.id, style: { fontSize: '12px', padding: '4px 0' } }, l.channelId + ' · ' + (STATUS_LABEL[l.status] || l.status))) : h('div', { style: { fontSize: '12px', color: sub } }, '尚未上架'),
+          h('div', { style: T.panelTitle }, '上架渠道'), detail.listings.length ? detail.listings.map(l => h('div', { key: l.id, style: { fontSize: '12px', padding: '4px 0' } }, chName(l.channelId) + ' · ' + (STATUS_LABEL[l.status] || l.status))) : h('div', { style: { fontSize: '12px', color: sub } }, '尚未上架'),
           h('div', { style: T.panelTitle }, '发布记录'), detail.runs.length ? detail.runs.map(r => h('div', { key: r.id, style: { fontSize: '12px', padding: '4px 0' } }, r.version + ' · ' + r.status)) : h('div', { style: { fontSize: '12px', color: sub } }, '暂无发布 run'),
           h('div', { style: T.panelTitle }, '竞品研判'), detail.marketReport ? h('div', null, h('div', { style: { fontWeight: 700 } }, vl[detail.marketReport.verdict] || detail.marketReport.verdict), h('div', { style: { fontSize: '12px', color: sub, marginTop: '4px' } }, detail.marketReport.summary)) : h('div', { style: { fontSize: '12px', color: sub } }, '尚未扫描竞品'),
           h('div', { style: T.panelTitle }, '最近事件'), detail.events.slice(0, 8).map(e => h('div', { key: e.id, style: { fontSize: '11px', padding: '3px 0', color: sub } }, e.kind + ' · ' + e.text)))))
@@ -599,7 +600,20 @@ window.__ModuleLoader__.load({
       const [scanOpen, setScanOpen] = useState(false)
       const [chImportOpen, setChImportOpen] = useState(false)
       const [collectBusy, setCollectBusy] = useState(false)
+      const [deployBusy, setDeployBusy] = useState(false)
       const refreshCollect = async () => { setCollectBusy(true); try { await post('/project-steward/api/collect', { exclude: ['ch-dsh-market'] }); await reload() } finally { setCollectBusy(false) } }
+      const deployAll = async () => {
+        setDeployBusy(true)
+        try {
+          const j = await post('/project-steward/api/deploy-all', {})
+          if (j.ok) {
+            const rs = (j.result && j.result.results) || []
+            const lines = rs.map(r => r.name + '：' + (r.error || (r.channels || []).map(c => c.channel + '=' + c.status).join(' ')))
+            alert('一键部署全市场完成（' + rs.length + ' 个项目）\n' + lines.join('\n').slice(0, 1800))
+            await reload()
+          } else alert('一键部署全市场失败：' + (j.error?.message || j.error || '未知错误'))
+        } catch (e) { alert('一键部署全市场失败：' + String(e)) } finally { setDeployBusy(false) }
+      }
       const NAV = [['dashboard', '🏬', '店铺概况'], ['products', '🛒', '商品货架'], ['market', '📊', '市场情报'], ['website', '🌐', '个人网站'], ['channels', '🔌', '发布渠道'], ['settings', '⚙️', '设置']]
       const titles = { dashboard: '店铺概况', products: '商品货架', market: '市场情报', website: '个人网站', channels: '发布渠道', settings: '设置' }
       // The store already renders Chinese copy. Browser translation can replace React's text nodes before metrics arrive.
@@ -609,14 +623,14 @@ window.__ModuleLoader__.load({
           NAV.map(([k, icon, label]) => h('div', { key: k, style: { ...T.navItem, ...(page === k ? { background: BRAND_SOFT, color: BRAND, fontWeight: 700 } : {}) }, onClick: () => setPage(k) }, h('span', null, icon), label)),
           h('div', { style: { ...T.navItem, marginTop: 'auto', color: sub }, onClick: reload }, '⟳ 刷新数据')),
         h('div', { style: T.body },
-          h('div', { style: T.header }, h('span', { style: T.hTitle }, titles[page]), h('input', { style: T.search, placeholder: '搜索商品…（商品货架页可用）' }), h('span', { style: { ...T.btnGhost, marginLeft: 'auto' }, onClick: refreshCollect }, collectBusy ? '采集中…' : '⟳ 刷新运营数据'), h('span', { style: { ...T.btn }, onClick: () => setChImportOpen(true) }, '🔌 从发布渠道导入'), h('span', { style: T.btnGhost, onClick: () => setScanOpen(true) }, '纳管本地项目')),
+          h('div', { style: T.header }, h('span', { style: T.hTitle }, titles[page]), h('input', { style: T.search, placeholder: '搜索商品…（商品货架页可用）' }), h('span', { style: { ...T.btn, marginLeft: 'auto' }, onClick: deployAll, title: '把全部项目部署/上架到全部 active 渠道并刷新数据' }, deployBusy ? '部署中…' : '🚀 一键部署全市场'), h('span', { style: T.btnGhost, onClick: refreshCollect }, collectBusy ? '采集中…' : '⟳ 刷新运营数据'), h('span', { style: { ...T.btn }, onClick: () => setChImportOpen(true) }, '🔌 从发布渠道导入'), h('span', { style: T.btnGhost, onClick: () => setScanOpen(true) }, '纳管本地项目')),
           h('div', { style: T.content },
             page === 'dashboard' ? h(Dashboard, { data, goShelf: () => setPage('products') }) :
             page === 'products' ? h(ProductsPage, { data, onOpen: setOpen, onScan: () => setScanOpen(true) }) :
             page === 'market' ? h(MarketPage, { data, reload }) :
             page === 'website' ? h(WebsitePage) :
             page === 'settings' ? h(SettingsPage, { data }) : h(ChannelsPage, { data }))),
-        open ? h(DetailDrawer, { p: open, onClose: () => setOpen(null) }) : null,
+        open ? h(DetailDrawer, { p: open, onClose: () => setOpen(null), channels: data.channels }) : null,
         scanOpen ? h(ScanDialog, { onClose: () => setScanOpen(false), onDone: reload }) : null,
         chImportOpen ? h(ChannelImportDialog, { onClose: () => setChImportOpen(false), onDone: reload }) : null)
     }

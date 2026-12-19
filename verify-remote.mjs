@@ -198,10 +198,44 @@ const mirrorRes = await collectors.mirror.fetch([{ id: 'lst-x', pkgName: '@chend
 check('npmmirror 采集走 downloads API', mirrorRes.metrics['lst-x'].downloads === 331)
 const marketRes = await collectors['plugin-market'].fetch([{ id: 'lst-m', pkgName: '@chendb888/dsh-project-steward' }], null, { fetch: async () => ({ json: async () => ({ plugins: [{ name: 'dsh-project-steward', npm: '@chendb888/dsh-project-steward', downloads: 1247, stars: 0 }] }) }) })
 check('DSH市场采集：市场下载计入 downloads', marketRes.metrics['lst-m'].downloads === 1247 && marketRes.metrics['lst-m'].marketDownloads === 1247)
+const fbRes = await collectors['plugin-market'].fetch([{ id: 'lst-f', pkgName: 'x-fallback-pkg' }], null, { fetch: async (url) => ({ json: async () => String(url).includes('awesome-dsh-plugin.com') ? ({ plugins: [{ name: 'x-fallback-pkg', npm: null, downloads: null }] }) : ({ downloads: 4321 }) }) })
+check('DSH市场未出数时回填 npm 近 30 天下载', fbRes.metrics['lst-f'].downloads === 4321 && fbRes.metrics['lst-f'].marketDownloads === 4321)
+
+// 11. 一键部署全市场（deployAll）：本地项目 + 注入 IO，不上外网/不真发布
+const workD = join(tmpdir(), `steward-deploy-${Date.now()}`)
+mkdirSync(workD, { recursive: true })
+writeFileSync(join(workD, 'package.json'), JSON.stringify({ name: 'x-deploy-test', version: '1.0.0', dsh: { bundle: { patch: './cordis.patch.yml' } } }, null, 2))
+writeFileSync(join(workD, 'CHANGELOG.md'), '# Changelog\n\n## [1.0.0]\n\n- init\n')
+const dataDir4 = join(tmpdir(), `steward-verify-deploy-${Date.now()}`)
+const callsD = []
+const fetchD = async (url) => {
+  const u = String(url)
+  if (u.includes('registry.npmjs.org/x-deploy-test/1.0.0')) return { ok: false, status: 404, json: async () => ({}), text: async () => '' }
+  if (u.includes('registry.npmjs.org/x-deploy-test')) return { ok: true, status: 200, json: async () => ({ 'dist-tags': { latest: '1.0.0' } }) }
+  if (u.includes('registry.npmmirror.com/x-deploy-test')) return { ok: true, status: 200, json: async () => ({ downloads: 1 }) }
+  if (u.includes('awesome-dsh-plugin.com')) return { ok: true, status: 200, json: async () => ({ plugins: [{ name: 'x-deploy-test', npm: 'x-deploy-test', downloads: 500, stars: 0 }] }) }
+  return { ok: false, status: 404, json: async () => ({}), text: async () => '' }
+}
+const svcD = new StewardService({ dataDir: dataDir4, dryRun: false, publishIo: { runCmd: (cmd, args) => { callsD.push(cmd); return { code: 0, out: 'ok' } }, fetch: fetchD } })
+svcD.collector.collectNow = async () => []
+await svcD.listing.registerChannel({ name: 'npm', category: 'npm-registry' }, 'verify')
+await svcD.listing.registerChannel({ name: 'GitHub', category: 'source-repo' }, 'verify')
+await svcD.listing.registerChannel({ name: 'DSH市场', category: 'plugin-market' }, 'verify')
+await svcD.listing.registerChannel({ name: 'npmmirror', category: 'mirror' }, 'verify')
+const pD = await svcD.registerProject({ name: 'x-deploy-test', rootPath: workD, type: 'dsh-plugin' }, 'verify')
+const dep = await svcD.deployAll({})
+const rD = dep.results[0]
+check('deployAll 返回版本', rD?.version === '1.0.0', JSON.stringify(rD?.version))
+check('deployAll 4 个渠道均处理', (rD?.channels || []).length === 4, (rD?.channels || []).map(c => c.channel + ':' + c.status).join(','))
+check('deployAll 全部渠道上架（listed）', (rD?.channels || []).every(c => c.status === 'listed'), JSON.stringify(rD?.channels))
+check('deployAll 生成 release 与 4 条 listing', svcD.store.list('releases').some(x => x.projectId === pD.id && x.version === '1.0.0') && svcD.store.list('listings').filter(l => l.projectId === pD.id).length === 4)
+check('deployAll 触发 npm 发布（mock）', callsD.includes('npm'))
 
 rmSync(dataDir, { recursive: true, force: true })
 rmSync(dataDir2, { recursive: true, force: true })
 rmSync(dataDir3, { recursive: true, force: true })
+rmSync(dataDir4, { recursive: true, force: true })
 rmSync(work, { recursive: true, force: true })
+rmSync(workD, { recursive: true, force: true })
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAIL`)
 process.exit(fails === 0 ? 0 : 1)

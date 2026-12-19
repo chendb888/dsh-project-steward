@@ -3,6 +3,16 @@
 本文件记录 `@chendb888/dsh-project-steward`（项目管家）逐版本变更。
 格式参考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [SemVer](https://semver.org/)。
 
+## [0.1.12] - 2026-12-18
+
+### Added
+- **一键部署全市场**：新增 `steward_deploy_all` 工具 + `POST /project-steward/api/deploy-all` 路由 + 店铺顶部「🚀 一键部署全市场」按钮。对全部项目（或指定 projectId）按最新版本，在所有 active 渠道（npm / npmmirror / GitHub / DSH 市场）完成部署与上架：缺的发布动作自动执行、已上架的自动建/迁移 listing、DSH 市场已有条目直接确认、收录 PR 审核中标记 submitted、最后刷新运营数据。
+- **DSH 市场数据回填**：官方市场暂未出数（条目未做 npm 映射 / 收录 PR 审核中）时，按官方市场探针同一口径回填 npm 近 30 天下载，DSH市场渠道列不再恒为 0（看板 0.6.15 补 repository、图纸库 PR #24071 合并后官方数据到位即自动切换）。
+- npm-publish 安全加固：本地源检查 `package.json` 版本与目标版本一致、拒绝发布 `@local/...` 开发名；已存在版本对本地/远程都跳过重复发布。
+
+### Tests
+- `verify-remote.mjs` 新增 DSH市场回填与 deployAll 端到端检查（共 72 项 ALL PASS）。
+
 ## [0.1.11] - 2026-12-18
 
 ### Fixed

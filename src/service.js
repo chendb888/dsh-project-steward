@@ -1,12 +1,16 @@
 // 项目管家 · M7 StewardService：唯一写入口的领域组装（02 M7 / 06§1）
 // 组装 Store + Registry，后续任务挂载 pipeline/listing/ops/collector/market。
-import { Store } from './store.js'
+import { Store, genId } from './store.js'
 import { Registry } from './registry.js'
-import { RemoteSource } from './remote.js'
+import { RemoteSource, isRemote, parseNpmSource, githubRepoFor } from './remote.js'
 import { Pipeline } from './pipeline.js'
 import { ListingMgr } from './listing.js'
 import { Ops } from './ops.js'
 import { Collector } from './collector-sched.js'
+import { deriveMeta } from './collector-sched.js'
+import { executePublish } from './publish/index.js'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { Market } from './market/analyze.js'
 import { Docs } from './docs.js'
 import { ChannelImport } from './channel-import.js'
@@ -46,6 +50,112 @@ export class StewardService {
   updateProject(id, patch, actor) { return this.registry.update(id, patch, actor) }
   transitionStage(id, to, actor, reason) { return this.registry.transitionStage(id, to, actor, reason) }
   scanCandidates(roots, opts) { return this.registry.scanCandidates(roots, opts) }
+
+  // ===== 一键部署全市场（FR：项目 → 全部 active 渠道）=====
+  _pkgNameOf(project) {
+    try { const meta = deriveMeta(project); if (meta.pkgName) return meta.pkgName } catch {}
+    for (const l of this.store.list('listings').filter(l => l.projectId === project.id)) {
+      const n = parseNpmSource(l.platformUrl || '')
+      if (n) return n.name
+    }
+    try {
+      const pkg = JSON.parse(readFileSync(join(String(project.rootPath || ''), 'package.json'), 'utf8'))
+      if (pkg.name && !String(pkg.name).startsWith('@local/')) return pkg.name
+    } catch {}
+    return null
+  }
+  _latestReleaseVersion(projectId) {
+    const rels = this.store.list('releases').filter(r => r.projectId === projectId)
+    if (!rels.length) return null
+    return rels.slice().sort((a, b) => String(b.releasedAt || '').localeCompare(String(a.releasedAt || '')))[0]?.version || null
+  }
+  async _marketEvidence({ project, effProject, channel, version, fetchImpl, dry, io }) {
+    const pkg = this._pkgNameOf(project)
+    const repo = githubRepoFor(project, effProject.rootPath)
+    let entry = null
+    try {
+      const r = await fetchImpl('https://awesome-dsh-plugin.com/plugins.json')
+      const j = await r.json()
+      const idx = j.plugins || j
+      const list = Array.isArray(idx) ? idx : Object.values(idx || {})
+      const short = (pkg || '').split('/').pop()
+      entry = list.find(x => x.npm === pkg || (short && (x.name || '').includes(short)))
+    } catch {}
+    if (entry) {
+      if (dry) return { kind: 'command', summary: `[dry-run] DSH 市场已有条目 ${entry.name}`, exitCode: 0, dryRun: true, at: new Date().toISOString() }
+      const url = repo ? `https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/blob/main/data/plugins/${repo.owner}__${repo.repo}.yml` : channel.url
+      return { kind: 'command', summary: `DSH 市场已收录 ${entry.name}${entry.downloads != null ? `（官方市场下载 ${entry.downloads}）` : '（市场侧下载探测中）'}`, exitCode: 0, published: true, command: url, at: new Date().toISOString() }
+    }
+    let openPr = null
+    try {
+      if (repo) {
+        const r = await fetchImpl('https://api.github.com/repos/awesome-dsh-plugin/awesome-dsh-plugin/pulls?state=open&per_page=100')
+        const prs = await r.json()
+        if (Array.isArray(prs)) openPr = prs.find(pr => `${pr.title || ''} ${pr.body || ''}`.toLowerCase().includes(repo.repo.toLowerCase()))
+      }
+    } catch {}
+    if (openPr) {
+      return { kind: 'command', summary: `DSH 市场收录 PR 审核中：${openPr.html_url || '#' + openPr.number}`, exitCode: 0, submitted: true, command: openPr.html_url, at: new Date().toISOString() }
+    }
+    return executePublish('market-pr', { project: effProject, run: { version }, channel, dryRun: dry, io })
+  }
+
+  // 一键部署全市场：每个项目按其最新版本，在全部 active 渠道上架并刷新数据。
+  // opts: { projectId?, version?, dryRun?, collect? } —— 缺省对全部项目；dryRun 缺省走管线配置。
+  async deployAll(opts = {}, actor = 'user') {
+    const dry = typeof opts.dryRun === 'boolean' ? opts.dryRun : this.pipeline.dryRun
+    const targets = opts.projectId ? [this.getProject(opts.projectId)].filter(Boolean) : this.listProjects()
+    const fetchImpl = this.pipeline.publishIo?.fetch || globalThis.fetch
+    const ACTION_BY_CATEGORY = { 'npm-registry': 'npm-publish', 'mirror': 'mirror-verify', 'source-repo': 'github-push', 'plugin-market': 'market-pr', 'game-store': 'itch-butler', 'container-registry': 'docker-push', 'web-deploy': 'web-deploy' }
+    const results = []
+    for (const project of targets) {
+      const out = { projectId: project.id, name: project.name, version: null, channels: [] }
+      try {
+        const pkgName = this._pkgNameOf(project)
+        let ver = opts.version
+        if (!ver && pkgName) {
+          try {
+            const r = await fetchImpl(`https://registry.npmjs.org/${pkgName.replace('/', '%2f')}`)
+            if (r.ok !== false) { const j = await r.json(); ver = j?.['dist-tags']?.latest }
+          } catch {}
+        }
+        if (!ver) ver = (await this.pipeline._snapshotVersion(project).catch(() => null)) || this._latestReleaseVersion(project.id)
+        out.version = ver || null
+        if (!ver) { out.error = '无法确定版本（无 release / 无 package.json）'; results.push(out); continue }
+        const effProject = isRemote(project) ? { ...project, rootPath: await this.remote.ensureSnapshot(project) } : project
+        let release = this.store.list('releases').find(r => r.projectId === project.id && r.version === ver)
+        if (!release) {
+          let changelog = `Release ${ver}`
+          try { const cl = readFileSync(join(effProject.rootPath, 'CHANGELOG.md'), 'utf8'); const i = cl.indexOf(ver); if (i >= 0) changelog = cl.slice(i, i + 2000).trim() } catch {}
+          release = await this.store.create('releases', { id: genId('rel'), projectId: project.id, runId: 'run-deploy-all', version: ver, changelog, artifacts: [], releasedAt: new Date().toISOString() }, actor, 'release-deploy-all')
+        }
+        let anyListed = false
+        for (const channel of this.store.list('channels').filter(c => c.status === 'active')) {
+          const action = ACTION_BY_CATEGORY[channel.category]
+          if (!action) continue
+          try {
+            let evidence
+            if (channel.category === 'plugin-market') evidence = await this._marketEvidence({ project, effProject, channel, version: ver, fetchImpl, dry, io: this.pipeline.publishIo })
+            else evidence = await executePublish(action, { project: effProject, run: { version: ver }, channel, dryRun: dry, io: this.pipeline.publishIo })
+            if (evidence?.code === 'ILLEGAL_ON_PROTECTED') { out.channels.push({ channel: channel.name, action, status: 'failed', summary: evidence.summary }); continue }
+            const ok = evidence && (evidence.exitCode === 0 || evidence.skipped)
+            if (!ok) { out.channels.push({ channel: channel.name, action, status: 'failed', summary: evidence?.summary || '' }); continue }
+            if (dry) { out.channels.push({ channel: channel.name, action, status: 'dry-run', summary: evidence.summary }); continue }
+            const r = await this.listing.autoListFromPublish({ project, channel, release, action, evidence, rootPath: effProject.rootPath, actor })
+            if (r.status === 'listed') anyListed = true
+            out.channels.push({ channel: channel.name, action, status: r.status, listingId: r.listingId, summary: evidence.summary })
+          } catch (e) {
+            out.channels.push({ channel: channel.name, action, status: 'error', error: String(e.message || e) })
+          }
+        }
+        if (anyListed) await this.transitionStage(project.id, 'operating', actor, '一键部署全市场').catch(() => {})
+        await this.ops.addEvent({ projectId: project.id, kind: 'milestone', severity: 'info', text: `一键部署全市场：版本 ${ver}；` + out.channels.map(c => `${c.channel}:${c.status}`).join('，') }, actor).catch(() => {})
+      } catch (e) { out.error = String(e.message || e) }
+      results.push(out)
+    }
+    if (opts.collect !== false) { try { await this.collector.collectNow() } catch {} }
+    return { dryRun: dry, results }
+  }
 
   // ---- 聚合投影 ----
   overview() {
