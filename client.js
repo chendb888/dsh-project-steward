@@ -472,23 +472,6 @@ window.__ModuleLoader__.load({
           h('tbody', null, chs.map(c => h('tr', { key: c.id }, h('td', { style: { ...T.td, fontWeight: 600 } }, c.name), h('td', { style: T.td }, c.category), h('td', { style: T.td }, h('span', { style: { ...T.badge, background: c.status === 'active' ? 'rgba(34,160,107,.12)' : layer2, color: c.status === 'active' ? C.listed : sub } }, c.status)), h('td', { style: T.td }, (c.appliesToTypes || []).join(', ') || '—'), h('td', { style: T.td }, c.readOnly ? '🔒 是' : '—'))))))
     }
 
-    // ---- 扫描纳管对话框 ----
-    function ScanDialog({ onClose, onDone }) {
-      const [roots, setRoots] = useState('')
-      const [candidates, setCandidates] = useState(null)
-      const [selected, setSelected] = useState({})
-      const [busy, setBusy] = useState(false)
-      const [msg, setMsg] = useState('')
-      const scan = async () => { if (!roots.trim()) { setMsg('请先输入要扫描的本地目录'); return } setBusy(true); setMsg(''); try { const j = await post('/project-steward/api/scan', { roots: roots.split(/[;,]/).map(s => s.trim()).filter(Boolean) }); if (j.ok) { setCandidates(j.candidates); const sel = {}; j.candidates.forEach(c => { if (!c.alreadyRegistered) sel[c.rootPath] = true }); setSelected(sel) } else setMsg(j.error?.message || '扫描失败') } catch (e) { setMsg(String(e)) } finally { setBusy(false) } }
-      const register = async () => { setBusy(true); setMsg(''); const chosen = (candidates || []).filter(c => selected[c.rootPath]); let ok = 0, fail = 0; for (const c of chosen) { try { const j = await post('/project-steward/api/register', { name: c.name, rootPath: c.rootPath, type: c.suggestedType }); if (j.ok) ok++; else fail++ } catch { fail++ } } setMsg(`纳管完成：成功 ${ok}${fail ? '，失败 ' + fail : ''}`); await onDone(); setBusy(false) }
-      return h('div', { style: T.overlay, onClick: onClose }, h('div', { style: T.modal, onClick: e => e.stopPropagation() },
-        h('div', { style: { fontWeight: 700, fontSize: '16px', marginBottom: '6px' } }, '＋ 纳管本地项目（货源）'),
-        h('div', { style: { fontSize: '12px', color: sub, marginBottom: '12px' } }, '扫描你指定的本地目录，找出项目登记成商品。发布渠道（npm/itch/GitHub 等平台）在左侧「发布渠道」页管理，与此无关。'),
-        h('div', { style: { display: 'flex', gap: '8px', marginBottom: '12px' } }, h('input', { style: { ...T.input, flex: 1 }, value: roots, onChange: e => setRoots(e.target.value), placeholder: '输入要扫描的本地目录，如 E:\\游戏（多个用逗号分隔）' }), h('span', { style: T.btn, onClick: scan }, busy ? '扫描中…' : '扫描')),
-        msg ? h('div', { style: { fontSize: '12px', color: sub, marginBottom: '8px' } }, msg) : null,
-        candidates ? (candidates.length === 0 ? h('div', { style: T.empty }, '未发现候选项目') : h('div', null, candidates.map(c => h('label', { key: c.rootPath, style: { display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 4px', borderBottom: '1px solid ' + border, fontSize: '12px', opacity: c.alreadyRegistered ? 0.5 : 1 } }, h('input', { type: 'checkbox', checked: !!selected[c.rootPath], disabled: c.alreadyRegistered, onChange: e => setSelected({ ...selected, [c.rootPath]: e.target.checked }) }), h('span', { style: { fontWeight: 600 } }, c.name), h('span', { style: { ...T.badge, background: BRAND_SOFT, color: BRAND } }, c.suggestedType), h('span', { style: { fontSize: '11px', color: sub, marginLeft: 'auto' } }, c.alreadyRegistered ? '已纳管' : c.rootPath))))) : h('div', { style: { fontSize: '12px', color: sub } }, '输入目录后点「扫描」，勾选要纳管的项目。'),
-        h('div', { style: { display: 'flex', gap: '8px', marginTop: '16px', justifyContent: 'flex-end' } }, h('span', { style: T.btnGhost, onClick: onClose }, '关闭'), candidates && candidates.some(c => selected[c.rootPath]) ? h('span', { style: T.btn, onClick: register }, busy ? '纳管中…' : '纳管选中') : null)))
-    }
 
     // ---- 商品详情抽屉 ----
     function DetailDrawer({ p, onClose, channels }) {
@@ -538,23 +521,6 @@ window.__ModuleLoader__.load({
           h('span', { style: { ...T.btn, background: C.rejected, opacity: requireReason && !reason.trim() ? 0.5 : 1 }, onClick: () => { if (!requireReason || reason.trim()) onConfirm(reason) } }, '确认执行'))))
     }
 
-    // ---- 从发布渠道导入对话框（扫描平台，不扫本地）----
-    function ChannelImportDialog({ onClose, onDone }) {
-      const [candidates, setCandidates] = useState(null)
-      const [selected, setSelected] = useState({})
-      const [busy, setBusy] = useState(false)
-      const [msg, setMsg] = useState('')
-      const scan = async () => { setBusy(true); setMsg(''); try { const j = await post('/project-steward/api/channel/scan', {}); if (j.ok) { setCandidates(j.candidates); const sel = {}; j.candidates.forEach(c => { if (!c.alreadyRegistered) sel[c.url] = true }); setSelected(sel) } else setMsg(j.error?.message || '扫描失败') } catch (e) { setMsg(String(e)) } finally { setBusy(false) } }
-      const doImport = async () => { setBusy(true); setMsg(''); const chosen = (candidates || []).filter(c => selected[c.url]); let ok = 0, fail = 0; for (const c of chosen) { try { const j = await post('/project-steward/api/channel/import', { candidate: c }); if (j.ok) ok++; else fail++ } catch { fail++ } } setMsg(`导入完成：成功 ${ok}${fail ? '，失败 ' + fail : ''}`); await onDone(); setBusy(false) }
-      const srcLabel = { npm: 'npm', github: 'GitHub' }
-      return h('div', { style: T.overlay, onClick: onClose }, h('div', { style: T.modal, onClick: e => e.stopPropagation() },
-        h('div', { style: { fontWeight: 700, fontSize: '16px', marginBottom: '6px' } }, '🔌 从发布渠道导入商品'),
-        h('div', { style: { fontSize: '12px', color: sub, marginBottom: '12px' } }, '扫描你的发布渠道账号（npm/GitHub），发现已上架的商品直接导入货架——不需要选本地文件。'),
-        h('div', { style: { marginBottom: '12px' } }, h('span', { style: T.btn, onClick: scan }, busy ? '扫描渠道中…' : '扫描发布渠道')),
-        msg ? h('div', { style: { fontSize: '12px', color: sub, marginBottom: '8px' } }, msg) : null,
-        candidates ? (candidates.length === 0 ? h('div', { style: T.empty }, '渠道上未发现商品') : h('div', { style: { maxHeight: '40vh', overflowY: 'auto' } }, candidates.map(c => h('label', { key: c.url, style: { display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 4px', borderBottom: '1px solid ' + border, fontSize: '12px', opacity: c.alreadyRegistered ? 0.5 : 1 } }, h('input', { type: 'checkbox', checked: !!selected[c.url], disabled: c.alreadyRegistered, onChange: e => setSelected({ ...selected, [c.url]: e.target.checked }) }), h('span', { style: { ...T.badge, background: BRAND_SOFT, color: BRAND } }, srcLabel[c.source] || c.source), h('span', { style: { fontWeight: 600 } }, c.name), c.version ? h('span', { style: { color: sub } }, 'v' + c.version) : null, h('span', { style: { fontSize: '11px', color: sub, marginLeft: 'auto' } }, c.alreadyRegistered ? '已纳管' : (c.localRoot ? '有本地源' : '仅远程')))))) : h('div', { style: { fontSize: '12px', color: sub } }, '点「扫描发布渠道」发现你在 npm/GitHub 上已发布的商品。'),
-        h('div', { style: { display: 'flex', gap: '8px', marginTop: '16px', justifyContent: 'flex-end' } }, h('span', { style: T.btnGhost, onClick: onClose }, '关闭'), candidates && candidates.some(c => selected[c.url]) ? h('span', { style: T.btn, onClick: doImport }, busy ? '导入中…' : '导入选中') : null)))
-    }
 
     // ---- 个人网站维护页（FR8，域名可配置）----
     function WebsitePage() {
@@ -639,36 +605,48 @@ window.__ModuleLoader__.load({
       }
       useEffect(() => { scanAll() }, [])
       const chosen = Object.keys(selected).filter(k => selected[k])
+      const resolveIds = async () => {
+        const ids = []
+        const errs = []
+        for (const k of chosen) {
+          if (k.startsWith('p:')) { ids.push(k.slice(2)); continue }
+          if (k.startsWith('local:')) {
+            const c = (localCands || []).find(x => lkey(x) === k)
+            if (!c) continue
+            const dup = regList.find(p => p.rootPath && p.rootPath.toLowerCase().replace(/[\\/]+$/, '') === c.rootPath.toLowerCase().replace(/[\\/]+$/, ''))
+            if (dup) { ids.push(dup.id); continue }
+            try {
+              const r = await post('/project-steward/api/register', { name: c.name, rootPath: c.rootPath, type: c.suggestedType })
+              if (r.ok) ids.push(r.project.id); else errs.push(c.name + '：' + (r.error?.message || '纳管失败'))
+            } catch (e) { errs.push(c.name + '：' + String(e)) }
+            continue
+          }
+          if (k.startsWith('remote:')) {
+            const c = (remoteCands || []).find(x => rkey(x) === k)
+            if (!c) continue
+            try {
+              const r = await post('/project-steward/api/channel/import', { candidate: c })
+              if (r.ok && r.result && r.result.project) ids.push(r.result.project.id)
+              else errs.push(c.name + '：' + (r.error?.message || '导入失败'))
+            } catch (e) { errs.push(c.name + '：' + String(e)) }
+          }
+        }
+        return { ids: [...new Set(ids)], errs }
+      }
+      const registerOnly = async () => {
+        if (!chosen.length) { setMsg('请先勾选至少一个项目'); return }
+        setBusy(true); setMsg('')
+        try {
+          const { ids, errs } = await resolveIds()
+          setMsg((ids.length ? '已纳管/导入 ' + ids.length + ' 个项目。' : '没有可纳管的项目。') + (errs.length ? '\n⚠ ' + errs.join('\n') : ''))
+          await onDone()
+        } catch (e) { setMsg('操作失败：' + String(e)) } finally { setBusy(false) }
+      }
       const deploy = async () => {
         if (!chosen.length) { setMsg('请先勾选至少一个项目'); return }
         setBusy(true); setMsg('')
         try {
-          const ids = []
-          const errs = []
-          for (const k of chosen) {
-            if (k.startsWith('p:')) { ids.push(k.slice(2)); continue }
-            if (k.startsWith('local:')) {
-              const c = (localCands || []).find(x => lkey(x) === k)
-              if (!c) continue
-              const dup = regList.find(p => p.rootPath && p.rootPath.toLowerCase().replace(/[\\/]+$/, '') === c.rootPath.toLowerCase().replace(/[\\/]+$/, ''))
-              if (dup) { ids.push(dup.id); continue }
-              try {
-                const r = await post('/project-steward/api/register', { name: c.name, rootPath: c.rootPath, type: c.suggestedType })
-                if (r.ok) ids.push(r.project.id); else errs.push(c.name + '：' + (r.error?.message || '纳管失败'))
-              } catch (e) { errs.push(c.name + '：' + String(e)) }
-              continue
-            }
-            if (k.startsWith('remote:')) {
-              const c = (remoteCands || []).find(x => rkey(x) === k)
-              if (!c) continue
-              try {
-                const r = await post('/project-steward/api/channel/import', { candidate: c })
-                if (r.ok && r.result && r.result.project) ids.push(r.result.project.id)
-                else errs.push(c.name + '：' + (r.error?.message || '导入失败'))
-              } catch (e) { errs.push(c.name + '：' + String(e)) }
-            }
-          }
-          const uniq = [...new Set(ids)]
+          const { ids: uniq, errs } = await resolveIds()
           if (!uniq.length) { setMsg('没有可部署的项目。' + (errs.length ? '\n' + errs.join('\n') : '')); return }
           const j = await post('/project-steward/api/deploy-all', { projectIds: uniq })
           if (j.ok) {
@@ -719,6 +697,7 @@ window.__ModuleLoader__.load({
         msg ? h('div', { style: { fontSize: '12px', color: sub, marginTop: '10px', whiteSpace: 'pre-wrap', maxHeight: '18vh', overflowY: 'auto' } }, msg) : null,
         h('div', { style: { display: 'flex', gap: '8px', marginTop: '16px', justifyContent: 'flex-end' } },
           h('span', { style: T.btnGhost, onClick: onClose }, '关闭'),
+          h('span', { style: { ...T.btnGhost, opacity: busy ? 0.6 : 1 }, onClick: busy ? undefined : registerOnly }, '仅纳管/导入所选'),
           h('span', { style: { ...T.btn, opacity: busy ? 0.6 : 1 }, onClick: busy ? undefined : deploy }, busy ? '部署中…' : '🚀 部署选中项目（' + chosen.length + '）'))))
     }
 
@@ -726,11 +705,9 @@ window.__ModuleLoader__.load({
       const { data, reload } = useData()
       const [page, setPage] = useState('dashboard')
       const [open, setOpen] = useState(null)
-      const [scanOpen, setScanOpen] = useState(false)
-      const [chImportOpen, setChImportOpen] = useState(false)
       const [deployOpen, setDeployOpen] = useState(false)
       const [collectBusy, setCollectBusy] = useState(false)
-      const refreshCollect = async () => { setCollectBusy(true); try { await post('/project-steward/api/collect', { exclude: ['ch-dsh-market'] }); await reload() } finally { setCollectBusy(false) } }
+      const refreshCollect = async () => { setCollectBusy(true); try { await post('/project-steward/api/collect', {}); await reload() } finally { setCollectBusy(false) } }
       const NAV = [['dashboard', '🏬', '店铺概况'], ['products', '🛒', '商品货架'], ['market', '📊', '市场情报'], ['website', '🌐', '个人网站'], ['channels', '🔌', '发布渠道'], ['settings', '⚙️', '设置']]
       const titles = { dashboard: '店铺概况', products: '商品货架', market: '市场情报', website: '个人网站', channels: '发布渠道', settings: '设置' }
       // The store already renders Chinese copy. Browser translation can replace React's text nodes before metrics arrive.
@@ -740,16 +717,14 @@ window.__ModuleLoader__.load({
           NAV.map(([k, icon, label]) => h('div', { key: k, style: { ...T.navItem, ...(page === k ? { background: BRAND_SOFT, color: BRAND, fontWeight: 700 } : {}) }, onClick: () => setPage(k) }, h('span', null, icon), label)),
           h('div', { style: { ...T.navItem, marginTop: 'auto', color: sub }, onClick: reload }, '⟳ 刷新数据')),
         h('div', { style: T.body },
-          h('div', { style: T.header }, h('span', { style: T.hTitle }, titles[page]), h('input', { style: T.search, placeholder: '搜索商品…（商品货架页可用）' }), h('span', { style: { ...T.btn, marginLeft: 'auto' }, onClick: () => setDeployOpen(true), title: '选择项目，一键部署/上架到全部 active 渠道并刷新数据' }, '🚀 一键部署全市场'), h('span', { style: T.btnGhost, onClick: refreshCollect }, collectBusy ? '采集中…' : '⟳ 刷新运营数据'), h('span', { style: { ...T.btn }, onClick: () => setChImportOpen(true) }, '🔌 从发布渠道导入'), h('span', { style: T.btnGhost, onClick: () => setScanOpen(true) }, '纳管本地项目')),
+          h('div', { style: T.header }, h('span', { style: T.hTitle }, titles[page]), h('input', { style: T.search, placeholder: '搜索商品…（商品货架页可用）' }), h('span', { style: { ...T.btn, marginLeft: 'auto' }, onClick: () => setDeployOpen(true), title: '扫描本地代码与远程仓库 → 选择项目 → 一键部署到全部渠道并刷新数据' }, '🚀 一键部署全市场'), h('span', { style: T.btnGhost, onClick: refreshCollect }, collectBusy ? '采集中…' : '⟳ 刷新运营数据')),
           h('div', { style: T.content },
             page === 'dashboard' ? h(Dashboard, { data, goShelf: () => setPage('products') }) :
-            page === 'products' ? h(ProductsPage, { data, onOpen: setOpen, onScan: () => setScanOpen(true) }) :
+            page === 'products' ? h(ProductsPage, { data, onOpen: setOpen }) :
             page === 'market' ? h(MarketPage, { data, reload }) :
             page === 'website' ? h(WebsitePage) :
             page === 'settings' ? h(SettingsPage, { data }) : h(ChannelsPage, { data }))),
         open ? h(DetailDrawer, { p: open, onClose: () => setOpen(null), channels: data.channels }) : null,
-        scanOpen ? h(ScanDialog, { onClose: () => setScanOpen(false), onDone: reload }) : null,
-        chImportOpen ? h(ChannelImportDialog, { onClose: () => setChImportOpen(false), onDone: reload }) : null,
         deployOpen ? h(DeployDialog, { projects: data.projects || [], onClose: () => setDeployOpen(false), onDone: reload }) : null)
     }
 
