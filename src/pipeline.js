@@ -122,7 +122,12 @@ export class Pipeline {
       step.status = r.code === 0 ? 'passed' : 'failed'
     } else if (step.kind === 'auto-publish') {
       if (this.confirmGates && !confirm) { step.status = 'pending'; throw storeError('CONFIRM_REQUIRED', `发布步骤需 confirm：${def.publishAction}`) }
-      evidence = await executePublish(def.publishAction, { project: effProject, run, channel, dryRun: run.dryRun ?? this.dryRun, io: this.publishIo })
+      if (def.publishAction === 'market-pr' && def.mode === 'ensure') {
+        // 一键部署工作流：市场已收录 → 直接确认；收录 PR 审核中 → 提交中；都没有才走 market-pr
+        evidence = await this.service._marketEvidence({ project, effProject, channel, version: run.version, fetchImpl: (this.publishIo?.fetch || globalThis.fetch), dry: run.dryRun ?? this.dryRun, io: this.publishIo })
+      } else {
+        evidence = await executePublish(def.publishAction, { project: effProject, run, channel, dryRun: run.dryRun ?? this.dryRun, io: this.publishIo })
+      }
       if (evidence.code === 'ILLEGAL_ON_PROTECTED') { step.status = 'failed'; step.evidence = evidence; this._block(run, step); this.store.writeRun(run); throw storeError('ILLEGAL_ON_PROTECTED', evidence.summary) }
       step.status = evidence.skipped ? 'skipped' : (evidence.exitCode === 0 ? 'passed' : 'failed')
     } else if (step.kind === 'manual') {
@@ -195,7 +200,8 @@ export class Pipeline {
 
   async _maybeComplete(run, actor) {
     if (run.status === 'blocked') return
-    if (!run.steps.every(s => DONE_STEP.includes(s.status))) return
+    const TERMINAL_STEP = ['passed', 'skipped', 'waived', 'failed']
+    if (!run.steps.every(s => TERMINAL_STEP.includes(s.status))) return
     run.status = 'done'; run.finishedAt = now()
     const project = this.service.getProject(run.projectId)
     let effProject = project
@@ -203,11 +209,20 @@ export class Pipeline {
       try { effProject = { ...project, rootPath: await this.service.remote.ensureSnapshot(project), sourceMode: 'remote' } } catch { /* 快照不可用时按原 rootPath 提取 */ }
     }
     const files = run.steps.flatMap(s => s.evidence?.files || [])
-    const release = {
-      id: genId('rel'), projectId: run.projectId, runId: run.id, version: run.version,
-      changelog: extractChangelog(effProject, run.version), artifacts: files.map(p => ({ path: p })), releasedAt: now(),
+    const changelog = extractChangelog(effProject, run.version)
+    let createdRelease = this.store.list('releases').find(r => r.projectId === run.projectId && r.version === run.version)
+    if (createdRelease) {
+      if (changelog && createdRelease.changelog !== changelog) {
+        await this.store.update('releases', createdRelease.id, d => { d.changelog = changelog }, actor, 'release-changelog').catch(() => {})
+        createdRelease = { ...createdRelease, changelog }
+      }
+    } else {
+      const release = {
+        id: genId('rel'), projectId: run.projectId, runId: run.id, version: run.version,
+        changelog, artifacts: files.map(p => ({ path: p })), releasedAt: now(),
+      }
+      createdRelease = await this.store.create('releases', release, actor, 'release')
     }
-    const createdRelease = await this.store.create('releases', release, actor, 'release')
     // 一键上架：发布成功的 auto-publish 动作自动建/迁移 listing（draft→submitted→listed）
     await this._autoList(run, createdRelease, effProject, project, actor).catch(() => {})
     await this.service.transitionStage(run.projectId, 'operating', actor, 'run done').catch(() => {})

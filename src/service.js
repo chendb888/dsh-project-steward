@@ -105,8 +105,27 @@ export class StewardService {
     return executePublish('market-pr', { project: effProject, run: { version }, channel, dryRun: dry, io })
   }
 
+  // 一键部署全市场 = 工作流（run）：创建 run，按模板步骤执行（版本说明校验 → npm → 镜像 → GitHub → GitHub Release → DSH市场），
+  // 步骤与证据会出现在"发布记录"中；run 完成后由管线自动建 release（含版本更新说明）与 listing，再刷新运营数据。
+  async _ensureDeployWorkflowTemplate(appliesTo) {
+    const existing = this.store.list('templates').find(t => t.id === 'tpl-deploy-all')
+    if (existing) return 'tpl-deploy-all'
+    const s = (name, kind, extra = {}) => ({ name, kind, blocking: false, waivable: true, ...extra })
+    const steps = [
+      s('readme-exists', 'auto-check', { checker: 'readme-exists' }),
+      s('changelog-nonempty', 'auto-check', { checker: 'changelog-nonempty' }),
+      s('npm-publish', 'auto-publish', { publishAction: 'npm-publish' }),
+      s('mirror-verify', 'auto-publish', { publishAction: 'mirror-verify' }),
+      s('github-push', 'auto-publish', { publishAction: 'github-push' }),
+      s('github-release', 'auto-publish', { publishAction: 'github-release' }),
+      s('market-pr', 'auto-publish', { publishAction: 'market-pr', mode: 'ensure' }),
+    ]
+    await this.store.create('templates', { id: 'tpl-deploy-all', appliesTo: appliesTo || 'dsh-plugin', steps }, 'system', 'deploy-workflow-template')
+    return 'tpl-deploy-all'
+  }
+
   // 一键部署全市场：每个项目按其最新版本，在全部 active 渠道上架并刷新数据。
-  // opts: { projectId?, version?, dryRun?, collect? } —— 缺省对全部项目；dryRun 缺省走管线配置。
+  // opts: { projectId?, projectIds?, version?, dryRun?, collect? } —— 缺省对全部项目；dryRun 缺省走管线配置。
   async deployAll(opts = {}, actor = 'user') {
     const dry = typeof opts.dryRun === 'boolean' ? opts.dryRun : this.pipeline.dryRun
     const all = this.listProjects()
@@ -114,10 +133,10 @@ export class StewardService {
       ? all.filter(p => opts.projectIds.includes(p.id))
       : opts.projectId ? [this.getProject(opts.projectId)].filter(Boolean) : all
     const fetchImpl = this.pipeline.publishIo?.fetch || globalThis.fetch
-    const ACTION_BY_CATEGORY = { 'npm-registry': 'npm-publish', 'mirror': 'mirror-verify', 'source-repo': 'github-push', 'plugin-market': 'market-pr', 'game-store': 'itch-butler', 'container-registry': 'docker-push', 'web-deploy': 'web-deploy' }
+    const catOfAction = { 'npm-publish': 'npm-registry', 'mirror-verify': 'mirror', 'github-push': 'source-repo', 'github-release': 'source-repo', 'market-pr': 'plugin-market', 'itch-butler': 'game-store', 'docker-push': 'container-registry', 'web-deploy': 'web-deploy' }
     const results = []
     for (const project of targets) {
-      const out = { projectId: project.id, name: project.name, version: null, channels: [] }
+      const out = { projectId: project.id, name: project.name, version: null, runId: null, runStatus: null, channels: [], steps: [], warnings: [] }
       try {
         const pkgName = this._pkgNameOf(project)
         let ver = opts.version
@@ -138,53 +157,42 @@ export class StewardService {
         if (!ver) ver = this._latestReleaseVersion(project.id)
         out.version = ver || null
         if (!ver) { out.error = '无法确定版本（无 release / 无 package.json）'; results.push(out); continue }
-        const effProject = isRemote(project) ? { ...project, rootPath: await this.remote.ensureSnapshot(project), sourceMode: 'remote' } : project
-        // 版本更新说明：优先 CHANGELOG.md 对应版本整节；缺省时用本地 git 最近提交自动生成
-        let changelog = extractVersionSection(effProject.rootPath, ver)
-        if (!changelog) {
+        const tplId = await this._ensureDeployWorkflowTemplate(project.type)
+        const run = await this.pipeline.startRun({ projectId: project.id, version: ver, templateId: tplId, allowRegression: true, reason: '一键部署全市场：同步当前版本到全部渠道', dryRun: dry }, actor)
+        out.runId = run.id
+        for (const step of run.steps) {
           try {
-            const g = spawnSync('git', ['-C', effProject.rootPath, 'log', '--pretty=format:- %s', '-n', '8'], { encoding: 'utf8', timeout: 10000 })
-            if (g.status === 0 && (g.stdout || '').trim()) changelog = `## [${ver}]\n\n自动生成（近 8 次提交）：\n${g.stdout.trim()}`
-          } catch {}
-        }
-        if (!changelog) changelog = `Release ${ver}`
-        out.changelog = changelog.slice(0, 800)
-        let release = this.store.list('releases').find(r => r.projectId === project.id && r.version === ver)
-        if (!release) {
-          release = await this.store.create('releases', { id: genId('rel'), projectId: project.id, runId: 'run-deploy-all', version: ver, changelog, artifacts: [], releasedAt: new Date().toISOString() }, actor, 'release-deploy-all')
-        } else if (!dry && changelog && release.changelog !== changelog) {
-          await this.store.update('releases', release.id, d => { d.changelog = changelog }, actor, 'release-changelog').catch(() => {})
-          release = { ...release, changelog }
-        }
-        let anyListed = false
-        for (const channel of this.store.list('channels').filter(c => c.status === 'active')) {
-          const action = ACTION_BY_CATEGORY[channel.category]
-          if (!action) continue
-          try {
-            let evidence
-            if (channel.category === 'plugin-market') evidence = await this._marketEvidence({ project, effProject, channel, version: ver, fetchImpl, dry, io: this.pipeline.publishIo })
-            else evidence = await executePublish(action, { project: effProject, run: { version: ver, changelog }, channel, dryRun: dry, io: this.pipeline.publishIo })
-            if (evidence?.code === 'ILLEGAL_ON_PROTECTED') { out.channels.push({ channel: channel.name, action, status: 'failed', summary: evidence.summary }); continue }
-            const ok = evidence && (evidence.exitCode === 0 || evidence.skipped)
-            if (!ok) { out.channels.push({ channel: channel.name, action, status: 'failed', summary: evidence?.summary || '' }); continue }
-            if (dry) { out.channels.push({ channel: channel.name, action, status: 'dry-run', summary: evidence.summary }); continue }
-            if (!dry && channel.category === 'source-repo') {
-              // 同步 GitHub Release（版本更新介绍作为 release notes）
-              try {
-                const relEv = await executePublish('github-release', { project: effProject, run: { version: ver, changelog }, channel, dryRun: dry, io: this.pipeline.publishIo })
-                if (relEv && relEv.exitCode === 0) evidence.summary = (evidence.summary || '') + '；' + (relEv.summary || 'GitHub Release 已同步')
-                else evidence.summary = (evidence.summary || '') + '；GitHub Release 未创建：' + (relEv?.summary || '')
-              } catch (e) { evidence.summary = (evidence.summary || '') + '；GitHub Release 失败：' + String(e.message || e) }
-            }
-            const r = await this.listing.autoListFromPublish({ project, channel, release, action, evidence, rootPath: effProject.rootPath, actor })
-            if (r.status === 'listed') anyListed = true
-            out.channels.push({ channel: channel.name, action, status: r.status, listingId: r.listingId, summary: evidence.summary })
+            const st = await this.pipeline.executeStep(run.id, step.name, {}, actor)
+            const warn = st.status === 'failed' && (step._def?.blocking === false)
+            out.steps.push({ name: st.name, status: st.status, summary: st.evidence?.summary || '', warning: warn })
+            if (warn) out.warnings.push(`${st.name}：${st.evidence?.summary || '未通过'}`)
           } catch (e) {
-            out.channels.push({ channel: channel.name, action, status: 'error', error: String(e.message || e) })
+            out.steps.push({ name: step.name, status: 'error', error: String(e.message || e) })
+            out.warnings.push(`${step.name}：${String(e.message || e)}`)
           }
         }
-        if (anyListed) await this.transitionStage(project.id, 'operating', actor, '一键部署全市场').catch(() => {})
-        await this.ops.addEvent({ projectId: project.id, kind: 'milestone', severity: 'info', text: `一键部署全市场：版本 ${ver}；` + out.channels.map(c => `${c.channel}:${c.status}`).join('，') }, actor).catch(() => {})
+        const finalRun = this.store.readRun(run.id) || run
+        out.runStatus = finalRun.status
+        const release = this.store.list('releases').find(r => r.projectId === project.id && r.version === ver)
+        if (release?.changelog) out.changelog = String(release.changelog).slice(0, 800)
+        // 渠道结果：完成时取自该版本 listing（步骤失败不会把已上架渠道误标失败）；dry-run 时取自步骤状态
+        for (const category of [...new Set(Object.values(catOfAction))]) {
+          const ch = this.store.list('channels').find(c => c.category === category)
+          if (!ch) continue
+          const stepsForCat = finalRun.steps.filter(s => catOfAction[s._def?.publishAction] === category)
+          if (!stepsForCat.length) continue
+          const summary = stepsForCat.map(s => s.evidence?.summary).filter(Boolean).join('；')
+          if (!dry && release) {
+            const listing = this.store.list('listings').find(l => l.projectId === project.id && l.channelId === ch.id && l.releaseId === release.id)
+            out.channels.push({ channel: ch.name, action: stepsForCat.map(s => s._def?.publishAction).join('+'), status: listing ? listing.status : 'failed', listingId: listing?.id, summary })
+          } else {
+            const st = stepsForCat.find(s => s.status !== 'passed' && s.status !== 'skipped') || stepsForCat[0]
+            out.channels.push({ channel: ch.name, action: stepsForCat.map(s => s._def?.publishAction).join('+'), status: dry ? (st.status === 'passed' || st.status === 'skipped' ? 'dry-run' : st.status) : st.status, summary })
+          }
+        }
+        if (out.channels.some(c => c.status === 'listed')) await this.transitionStage(project.id, 'operating', actor, '一键部署全市场').catch(() => {})
+        await this.ops.addEvent({ projectId: project.id, kind: 'milestone', severity: 'info', text: `一键部署全市场（工作流 ${run.id}）：版本 ${ver}，run ${finalRun.status}${out.warnings.length ? '；告警：' + out.warnings.join('，') : ''}` }, actor).catch(() => {})
+        if (out.warnings.length) await this.ops.addEvent({ projectId: project.id, kind: 'notice', severity: 'warn', text: `一键部署全市场告警：${out.warnings.join('；')}` }, actor).catch(() => {})
       } catch (e) { out.error = String(e.message || e) }
       results.push(out)
     }

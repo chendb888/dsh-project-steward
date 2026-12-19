@@ -231,6 +231,7 @@ check('deployAll 全部渠道上架（listed）', (rD?.channels || []).every(c =
 check('deployAll 生成 release 与 4 条 listing', svcD.store.list('releases').some(x => x.projectId === pD.id && x.version === '1.0.0') && svcD.store.list('listings').filter(l => l.projectId === pD.id).length === 4)
 check('deployAll 触发 npm 发布（mock）', callsD.includes('npm'))
 check('deployAll 版本说明（changelog）完整提取并入库', !!rD?.changelog && rD.changelog.includes('## [1.0.0]') && (svcD.store.list('releases').find(x => x.projectId === pD.id && x.version === '1.0.0')?.changelog || '').includes('- init'), String(rD?.changelog || '').slice(0, 50))
+check('deployAll 是工作流 run（runId + 步骤记录 + 模板）', !!rD?.runId && rD.runStatus === 'done' && (rD.steps || []).length >= 5 && svcD.store.list('templates').some(t => t.id === 'tpl-deploy-all'), JSON.stringify((rD?.steps || []).map(s => s.name + ':' + s.status)))
 const workD2 = join(tmpdir(), `steward-deploy2-${Date.now()}`)
 mkdirSync(workD2, { recursive: true })
 writeFileSync(join(workD2, 'package.json'), JSON.stringify({ name: 'x-deploy-other', version: '2.0.0' }, null, 2))

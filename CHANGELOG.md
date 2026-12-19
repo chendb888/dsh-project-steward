@@ -3,6 +3,16 @@
 本文件记录 `@chendb888/dsh-project-steward`（项目管家）逐版本变更。
 格式参考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [SemVer](https://semver.org/)。
 
+## [0.1.20] - 2026-12-18
+
+### Changed
+- **「一键部署全市场」改为工作流（Pipeline run）**：每个项目创建 run（模板 `tpl-deploy-all`），按步骤执行：`readme-exists` → `changelog-nonempty` → `npm-publish` → `mirror-verify` → `github-push` → `github-release` → `market-pr(ensure)`；步骤状态与证据可在详情抽屉「发布记录（工作流）」查看。
+- 发布步骤为非阻塞：个别渠道失败不会阻止其他渠道与 release/listing 生成；失败与检查告警写入部署结果和事件。
+- run 完成由管线自动创建/复用 release（含版本更新说明），并按证据自动创建/迁移 listing；完成后刷新运营数据。
+- 管线 `_maybeComplete`：允许非阻塞失败步骤后完成；同版本复用已有 release 并刷新 changelog。
+- 模板步骤新增 `mode:'ensure'`：DSH 市场已收录 → 确认；收录 PR 审核中 → submitted；都没有才走 market-pr。
+- `verify-remote.mjs` 新增工作流检查（共 75 项 ALL PASS）。
+
 ## [0.1.19] - 2026-12-18
 
 ### Added

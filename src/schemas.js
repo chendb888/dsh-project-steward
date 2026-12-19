@@ -53,6 +53,7 @@ export const StepDef = z.object({
   name: z.string(), kind: StepKind, checker: z.string().optional(), command: z.string().optional(),
   publishAction: z.string().optional(), cwd: z.enum(['project-root', 'steward']).optional(),
   guide: z.string().optional(), blocking: z.boolean().default(true), waivable: z.boolean().default(true),
+  mode: z.enum(['ensure']).optional(),
 })
 export const RunStep = z.object({
   name: z.string(), kind: StepKind, status: StepStatus,
