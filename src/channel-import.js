@@ -20,6 +20,7 @@ export class ChannelImport {
   // 扫描发布渠道，发现已上架商品（不扫本地文件作为来源；本地仅用于匹配 rootPath）
   async scan(opts = {}) {
     const account = opts.account || this.account
+    const roots = Array.isArray(opts.roots) && opts.roots.length ? opts.roots : this.scanRoots
     const found = []
     // npm：按维护者搜索
     try {
@@ -48,16 +49,16 @@ export class ChannelImport {
       const key = f.name.toLowerCase()
       if (seen.has(key)) continue
       seen.add(key)
-      const localRoot = this._matchLocal(f.name)
+      const localRoot = this._matchLocal(f.name, roots)
       const matched = existing.find(p => sameProjectIdentity(p, { name: f.name, remote: f.url, rootPath: localRoot || f.url }))
       candidates.push({ ...f, alreadyRegistered: !!matched, matchedProjectId: matched?.id || null, localRoot })
     }
     return candidates
   }
 
-  _matchLocal(name) {
+  _matchLocal(name, roots = this.scanRoots) {
     const short = name.split('/').pop()
-    for (const root of this.scanRoots) {
+    for (const root of roots) {
       try {
         for (const d of readdirSync(root, { withFileTypes: true })) {
           if (d.isDirectory() && (d.name === short || d.name.includes(short) || short.includes(d.name))) {

@@ -606,46 +606,120 @@ window.__ModuleLoader__.load({
 
     // ---- 主页面 ----
     function DeployDialog({ projects, onClose, onDone }) {
-      const list = projects || []
-      const [sel, setSel] = useState(() => { const m = {}; for (const p of list) m[p.id] = true; return m })
+      const regList = projects || []
+      const [roots, setRoots] = useState(() => { try { return localStorage.getItem('steward-deploy-roots') || 'E:\\' } catch { return 'E:\\' } })
+      const [account, setAccount] = useState('chendb888')
+      const [localCands, setLocalCands] = useState(null)
+      const [remoteCands, setRemoteCands] = useState(null)
+      const [scanning, setScanning] = useState(false)
+      const [scanMsg, setScanMsg] = useState('')
+      const [selected, setSelected] = useState(() => { const m = {}; for (const p of (projects || [])) m['p:' + p.id] = true; return m })
       const [busy, setBusy] = useState(false)
       const [msg, setMsg] = useState('')
-      const chosen = list.filter(p => sel[p.id])
+      const lkey = c => 'local:' + c.rootPath
+      const rkey = c => 'remote:' + c.source + ':' + c.name
+      const toggle = (k, v) => setSelected(s => ({ ...s, [k]: v }))
+      const scanAll = async () => {
+        setScanning(true); setScanMsg('')
+        try {
+          const rs = roots.split(/[;,]/).map(s => s.trim()).filter(Boolean)
+          if (rs.length) { try { localStorage.setItem('steward-deploy-roots', roots) } catch {} }
+          const [lj, rj] = await Promise.all([
+            rs.length ? post('/project-steward/api/scan', { roots: rs }).catch(() => ({})) : Promise.resolve({ ok: true, candidates: [] }),
+            account.trim() ? post('/project-steward/api/channel/scan', { account: account.trim(), roots: rs }).catch(() => ({})) : Promise.resolve({ ok: true, candidates: [] }),
+          ])
+          const lc = Array.isArray(lj.candidates) ? lj.candidates : []
+          const rc = Array.isArray(rj.candidates) ? rj.candidates : []
+          setLocalCands(lc); setRemoteCands(rc)
+          const parts = []
+          parts.push(lj.ok === false ? '本地扫描失败：' + (lj.error?.message || '') : '本地发现 ' + lc.length + ' 个')
+          parts.push(rj.ok === false ? '远程扫描失败：' + (rj.error?.message || '') : '远程发现 ' + rc.length + ' 个')
+          setScanMsg('扫描完成：' + parts.join('；'))
+        } finally { setScanning(false) }
+      }
+      useEffect(() => { scanAll() }, [])
+      const chosen = Object.keys(selected).filter(k => selected[k])
       const deploy = async () => {
         if (!chosen.length) { setMsg('请先勾选至少一个项目'); return }
         setBusy(true); setMsg('')
         try {
-          const j = await post('/project-steward/api/deploy-all', { projectIds: chosen.map(p => p.id) })
+          const ids = []
+          const errs = []
+          for (const k of chosen) {
+            if (k.startsWith('p:')) { ids.push(k.slice(2)); continue }
+            if (k.startsWith('local:')) {
+              const c = (localCands || []).find(x => lkey(x) === k)
+              if (!c) continue
+              const dup = regList.find(p => p.rootPath && p.rootPath.toLowerCase().replace(/[\\/]+$/, '') === c.rootPath.toLowerCase().replace(/[\\/]+$/, ''))
+              if (dup) { ids.push(dup.id); continue }
+              try {
+                const r = await post('/project-steward/api/register', { name: c.name, rootPath: c.rootPath, type: c.suggestedType })
+                if (r.ok) ids.push(r.project.id); else errs.push(c.name + '：' + (r.error?.message || '纳管失败'))
+              } catch (e) { errs.push(c.name + '：' + String(e)) }
+              continue
+            }
+            if (k.startsWith('remote:')) {
+              const c = (remoteCands || []).find(x => rkey(x) === k)
+              if (!c) continue
+              try {
+                const r = await post('/project-steward/api/channel/import', { candidate: c })
+                if (r.ok && r.result && r.result.project) ids.push(r.result.project.id)
+                else errs.push(c.name + '：' + (r.error?.message || '导入失败'))
+              } catch (e) { errs.push(c.name + '：' + String(e)) }
+            }
+          }
+          const uniq = [...new Set(ids)]
+          if (!uniq.length) { setMsg('没有可部署的项目。' + (errs.length ? '\n' + errs.join('\n') : '')); return }
+          const j = await post('/project-steward/api/deploy-all', { projectIds: uniq })
           if (j.ok) {
             const rs = (j.result && j.result.results) || []
             const lines = rs.map(r => r.name + '：' + (r.error || (r.channels || []).map(c => c.channel + '=' + c.status).join(' ')))
-            setMsg('部署完成（' + rs.length + ' 个项目）\n' + lines.join('\n'))
+            setMsg('部署完成（' + rs.length + ' 个项目）\n' + lines.join('\n') + (errs.length ? '\n⚠ ' + errs.join('\n') : ''))
             await onDone()
-          } else setMsg('部署失败：' + (j.error?.message || j.error || '未知错误'))
+          } else setMsg('部署失败：' + (j.error?.message || j.error || '未知错误') + (errs.length ? '\n' + errs.join('\n') : ''))
         } catch (e) { setMsg('部署失败：' + String(e)) } finally { setBusy(false) }
       }
-      return h('div', { style: T.overlay, onClick: onClose },
-        h('div', { style: T.modal, onClick: e => e.stopPropagation() },
-          h('div', { style: { fontWeight: 700, fontSize: '16px', marginBottom: '6px' } }, '🚀 一键部署全市场（选择项目）'),
-          h('div', { style: { fontSize: '12px', color: sub, marginBottom: '12px' } }, '勾选要部署的项目：按各自最新版本部署/上架到全部 active 渠道（npm / npmmirror / GitHub / DSH 市场），自动建上架记录并刷新数据。'),
-          h('div', { style: { display: 'flex', gap: '8px', marginBottom: '8px', alignItems: 'center' } },
-            h('span', { style: { ...T.btnGhost, padding: '2px 8px' }, onClick: () => { const m = {}; for (const p of list) m[p.id] = true; setSel(m) } }, '全选'),
-            h('span', { style: { ...T.btnGhost, padding: '2px 8px' }, onClick: () => setSel({}) }, '清空'),
-            h('span', { style: { fontSize: '11px', color: sub, marginLeft: 'auto' } }, '已选 ' + chosen.length + ' / ' + list.length)),
-          h('div', { style: { maxHeight: '40vh', overflowY: 'auto', border: '1px solid ' + border, borderRadius: '8px', padding: '4px 8px' } },
-            list.length === 0 ? h('div', { style: { fontSize: '12px', color: sub, padding: '10px' } }, '暂无项目') :
-            list.map(p => h('label', { key: p.id, style: { display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 4px', borderBottom: '1px solid ' + border, fontSize: '12px', cursor: 'pointer' } },
-              h('input', { type: 'checkbox', checked: !!sel[p.id], onChange: e => setSel(s => ({ ...s, [p.id]: e.target.checked })) }),
-              h('span', { style: { fontWeight: 600 } }, p.name),
-              h('span', { style: { fontSize: '11px', color: sub, marginLeft: 'auto' } }, (p.lastRelease && ('v' + p.lastRelease.version)) || '未发布'),
-              h('span', { style: { fontSize: '11px', color: sub } }, (p.channels || []).length + ' 渠道')))),
-          msg ? h('div', { style: { fontSize: '12px', color: sub, marginTop: '10px', whiteSpace: 'pre-wrap', maxHeight: '20vh', overflowY: 'auto' } }, msg) : null,
-          h('div', { style: { display: 'flex', gap: '8px', marginTop: '16px', justifyContent: 'flex-end' } },
-            h('span', { style: T.btnGhost, onClick: onClose }, '关闭'),
-            h('span', { style: { ...T.btn, opacity: busy ? 0.6 : 1 }, onClick: busy ? undefined : deploy }, busy ? '部署中…' : '🚀 部署选中项目（' + chosen.length + '）')
-          )
-        )
-      )
+      const rowStyle = { display: 'flex', alignItems: 'center', gap: '8px', padding: '7px 4px', borderBottom: '1px solid ' + border, fontSize: '12px', cursor: 'pointer' }
+      const secTitle = { fontSize: '11px', color: sub, padding: '8px 4px 4px', fontWeight: 600 }
+      const badge = (t, color) => h('span', { style: { ...T.badge, background: layer2, color: color || sub, whiteSpace: 'nowrap' } }, t)
+      return h('div', { style: T.overlay, onClick: onClose }, h('div', { style: { ...T.modal, width: '680px' }, onClick: e => e.stopPropagation() },
+        h('div', { style: { fontWeight: 700, fontSize: '16px', marginBottom: '4px' } }, '🚀 一键部署全市场'),
+        h('div', { style: { fontSize: '12px', color: sub, marginBottom: '12px' } }, '第 1 步扫描本地代码与远程仓库（npm / GitHub）→ 第 2 步勾选项目 → 第 3 步一键部署到全部渠道（npm / npmmirror / GitHub / DSH 市场）。'),
+        h('div', { style: { fontSize: '12px', fontWeight: 700, marginBottom: '6px' } }, '第 1 步 · 扫描本地代码和远程仓库'),
+        h('div', { style: { display: 'flex', gap: '8px', marginBottom: '6px', flexWrap: 'wrap', alignItems: 'center' } },
+          h('input', { style: { ...T.input, flex: '1 1 180px' }, value: roots, onChange: e => setRoots(e.target.value), placeholder: '本地目录（多个用逗号分隔，如 E:\\,F:\\项目）' }),
+          h('input', { style: { ...T.input, width: '110px' }, value: account, onChange: e => setAccount(e.target.value), placeholder: 'npm/GitHub 账号' }),
+          h('span', { style: { ...T.btnGhost, opacity: scanning ? 0.6 : 1 }, onClick: scanning ? undefined : scanAll }, scanning ? '扫描中…' : '扫描本地 + 远程')),
+        scanMsg ? h('div', { style: { fontSize: '11px', color: sub, marginBottom: '10px' } }, scanMsg) : null,
+        h('div', { style: { fontSize: '12px', fontWeight: 700, marginBottom: '6px', display: 'flex', alignItems: 'center' } }, '第 2 步 · 勾选要部署的项目（已选 ' + chosen.length + '）',
+          h('span', { style: { ...T.btnGhost, padding: '2px 8px', marginLeft: 'auto' }, onClick: () => setSelected(s => { const m = { ...s }; for (const k of Object.keys(m)) m[k] = false; return m }) }, '清空勾选')),
+        h('div', { style: { maxHeight: '42vh', overflowY: 'auto', border: '1px solid ' + border, borderRadius: '8px', padding: '2px 8px 6px' } },
+          h('div', { style: secTitle }, '本地代码候选' + (localCands === null ? '（扫描中…）' : '（' + localCands.length + '）')),
+          (localCands || []).length === 0 ? h('div', { style: { fontSize: '12px', color: sub, padding: '4px' } }, localCands === null ? '扫描中…' : '未发现本地候选（检查目录是否正确）') :
+            (localCands || []).map(c => h('label', { key: lkey(c), style: rowStyle },
+              h('input', { type: 'checkbox', checked: !!selected[lkey(c)], onChange: e => toggle(lkey(c), e.target.checked) }),
+              h('span', { style: { fontWeight: 600, whiteSpace: 'nowrap' } }, c.name),
+              h('span', { style: { fontSize: '10px', color: sub, marginLeft: 'auto', maxWidth: '48%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, title: c.rootPath }, c.rootPath),
+              c.alreadyRegistered ? badge('已纳管', BRAND) : badge(c.suggestedType || 'project'))),
+          h('div', { style: secTitle }, '远程仓库候选（npm / GitHub 账号：' + (account || '—') + '）' + (remoteCands === null ? '（扫描中…）' : '（' + remoteCands.length + '）')),
+          (remoteCands || []).length === 0 ? h('div', { style: { fontSize: '12px', color: sub, padding: '4px' } }, remoteCands === null ? '扫描中…' : '未发现远程候选') :
+            (remoteCands || []).map(c => h('label', { key: rkey(c), style: rowStyle },
+              h('input', { type: 'checkbox', checked: !!selected[rkey(c)], onChange: e => toggle(rkey(c), e.target.checked) }),
+              h('span', { style: { fontWeight: 600, whiteSpace: 'nowrap' } }, c.name),
+              c.version ? h('span', { style: { fontSize: '10px', color: sub } }, 'v' + c.version) : null,
+              h('span', { style: { fontSize: '10px', color: sub, marginLeft: 'auto', maxWidth: '38%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, title: c.url }, c.url),
+              badge(c.source === 'npm' ? 'npm' : 'GitHub', c.source === 'npm' ? '#3b6ef6' : C.listed),
+              c.alreadyRegistered ? badge('已纳管', BRAND) : null)),
+          h('div', { style: secTitle }, '已纳管项目（' + regList.length + '）'),
+          regList.map(p => h('label', { key: 'p:' + p.id, style: rowStyle },
+            h('input', { type: 'checkbox', checked: !!selected['p:' + p.id], onChange: e => toggle('p:' + p.id, e.target.checked) }),
+            h('span', { style: { fontWeight: 600, whiteSpace: 'nowrap' } }, p.name),
+            h('span', { style: { fontSize: '10px', color: sub, marginLeft: 'auto' } }, (p.lastRelease && ('v' + p.lastRelease.version)) || '未发布'),
+            badge((p.channels || []).length + ' 渠道')))),
+        msg ? h('div', { style: { fontSize: '12px', color: sub, marginTop: '10px', whiteSpace: 'pre-wrap', maxHeight: '18vh', overflowY: 'auto' } }, msg) : null,
+        h('div', { style: { display: 'flex', gap: '8px', marginTop: '16px', justifyContent: 'flex-end' } },
+          h('span', { style: T.btnGhost, onClick: onClose }, '关闭'),
+          h('span', { style: { ...T.btn, opacity: busy ? 0.6 : 1 }, onClick: busy ? undefined : deploy }, busy ? '部署中…' : '🚀 部署选中项目（' + chosen.length + '）'))))
     }
 
     function ShelfPage() {
