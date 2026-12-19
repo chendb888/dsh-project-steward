@@ -22,9 +22,16 @@ export function sectionOfText(cl, version) {
     start = lines.findIndex(l => loose.test(l))
   }
   if (start < 0) return null
+  const startTrim = lines[start].trim()
+  const startLevel = /^#{1,6}/.test(startTrim) ? startTrim.match(/^#+/)[0].length : 0
   let end = lines.length
   for (let i = start + 1; i < lines.length; i++) {
-    if (/^#{1,4}\s/.test(lines[i].trim())) { end = i; break }
+    const t = lines[i].trim()
+    if (/^#{1,6}\s/.test(t)) {
+      // 只到下一个同级或更高级标题为止（保留 ### Added / ### Fixed 等小节）
+      const lvl = t.match(/^#+/)[0].length
+      if (!startLevel || lvl <= startLevel) { end = i; break }
+    }
   }
   return lines.slice(start, end).join('\n').trim()
 }

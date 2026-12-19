@@ -3,6 +3,13 @@
 本文件记录 `@chendb888/dsh-project-steward`（项目管家）逐版本变更。
 格式参考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [SemVer](https://semver.org/)。
 
+## [0.1.22] - 2026-12-18
+
+### Fixed
+- **版本更新说明提取截断**：按标题层级截取到下一个同级/更高级标题（保留 `### Added / ### Fixed` 等小节），修复 GitHub Release notes 与 release.changelog 只有标题行的问题（v0.1.21 同步时发现的缺陷）。
+- 已重新生成 GitHub Release notes（v0.1.18 / v0.1.19 / v0.1.21）并刷新台账内对应 release 的 changelog。
+- `verify-remote.mjs` 版本说明检查覆盖小节内容（仍为 75 项 ALL PASS）。
+
 ## [0.1.21] - 2026-12-18
 
 ### Added
