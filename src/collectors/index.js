@@ -125,12 +125,12 @@ export const adapters = {
         const short = pkg.split('/').pop()
         if (!short) { metrics[l.id] = { downloads: 0, stars: 0, marketDownloads: 0 }; continue }
         const e = list.find(x => x.npm === pkg || (x.name || '').includes(short))
-        // DSH 市场通过 npm 安装，市场侧安装量已包含在 npm 下载中：不写入 downloads（避免与 npm 重复计入合计），
-        // 官方市场自己的数字放 marketDownloads（界面「市场统计」列显示）。
+        // DSH 市场：按用户要求作为独立渠道统计 —— 官方市场的统计快照写入 downloads 并计入下载合计
         const dayMs = (d, withTime) => { try { return d ? (withTime ? Date.parse(d) : Date.parse(String(d).slice(0, 10) + 'T00:00:00Z')) || 0 : 0 } catch { return 0 } }
+        const md = e?.downloads || 0
         metrics[l.id] = {
-          downloads: 0, stars: e?.stars || 0,
-          marketDownloads: e?.downloads || 0,
+          downloads: md, stars: e?.stars || 0,
+          marketDownloads: md,
           marketDownloadsNpm: e?.downloadsNpm || 0,
           marketDownloadsNpmmirror: e?.downloadsNpmmirror || 0,
           marketCheckedAtMs: dayMs(e?.downloadsCheckedAt, true),

@@ -197,9 +197,9 @@ check('deriveMeta：GitHub URL 识别仓库', deriveMeta({ remote: 'https://gith
 const mirrorRes = await collectors.mirror.fetch([{ id: 'lst-x', pkgName: '@chendb888/dsh-project-board' }], null, { fetch: async (url) => ({ json: async () => ({ downloads: String(url).includes('/downloads/point/last-month/') ? 331 : undefined }) }) })
 check('npmmirror 采集走 downloads API', mirrorRes.metrics['lst-x'].downloads === 331)
 const marketRes = await collectors['plugin-market'].fetch([{ id: 'lst-m', pkgName: '@chendb888/dsh-project-steward' }], null, { fetch: async () => ({ json: async () => ({ plugins: [{ name: 'dsh-project-steward', npm: '@chendb888/dsh-project-steward', downloads: 1247, stars: 0 }] }) }) })
-check('DSH市场采集：市场侧数字只进 marketDownloads，不重复计入 downloads', marketRes.metrics['lst-m'].downloads === 0 && marketRes.metrics['lst-m'].marketDownloads === 1247)
+check('DSH市场采集：官方市场下载计入 downloads', marketRes.metrics['lst-m'].downloads === 1247 && marketRes.metrics['lst-m'].marketDownloads === 1247)
 const fbRes = await collectors['plugin-market'].fetch([{ id: 'lst-f', pkgName: 'x-fallback-pkg' }], null, { fetch: async (url) => ({ json: async () => String(url).includes('awesome-dsh-plugin.com') ? ({ plugins: [{ name: 'x-fallback-pkg', npm: null, downloads: null }] }) : ({ downloads: 4321 }) }) })
-check('DSH市场官方未出数时不复制 npm 下载（避免重复）', fbRes.metrics['lst-f'].downloads === 0 && fbRes.metrics['lst-f'].marketDownloads === 0)
+check('DSH市场官方未出数时记 0（不复制 npm 下载）', fbRes.metrics['lst-f'].downloads === 0 && fbRes.metrics['lst-f'].marketDownloads === 0)
 
 // 11. 一键部署全市场（deployAll）：本地项目 + 注入 IO，不上外网/不真发布
 const workD = join(tmpdir(), `steward-deploy-${Date.now()}`)
