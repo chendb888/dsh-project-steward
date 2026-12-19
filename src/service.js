@@ -205,6 +205,9 @@ export class StewardService {
     const metrics = this.store.list('metrics')
     const totals = { downloads: 0, views: 0, comments: 0, revenue: 0, downloadsCumulative: 0, downloadsYesterday: 0, organicYesterday: 0, viewsYesterday: 0, clones: 0, clonesYesterday: 0 }
     const perProject = []
+    const chOrder = ['npm-registry', 'mirror', 'source-repo', 'plugin-market']
+    const rank = {}
+    for (const c of this.store.list('channels')) { const i = chOrder.indexOf(c.category); rank[c.id] = i < 0 ? 90 : i }
     for (const p of projects) {
       const ms = metrics.filter(m => m.projectId === p.id)
       const latest = latestByDate(ms)
@@ -222,9 +225,10 @@ export class StewardService {
         sum.viewsYesterday += x.viewsYesterday || 0
         sum.clones += x.clones || 0
         sum.clonesYesterday += x.clonesYesterday || 0
-        channels.push({ channelId: m.channelId, date: m.date, downloads: x.downloadsRaw || x.downloads || 0, downloadsYesterday: x.downloadsYesterday || 0, views: x.views || 0, comments: x.comments || 0, clones: x.clones || 0, revenue: x.revenue || 0, stars: x.stars || 0, forks: x.forks || 0, marketDownloads: x.marketDownloads || 0 })
+        channels.push({ channelId: m.channelId, date: m.date, downloads: x.downloadsRaw || x.downloads || 0, downloadsYesterday: x.downloadsYesterday || 0, downloadsLastDayMs: x.downloadsLastDayMs || 0, views: x.views || 0, comments: x.comments || 0, clones: x.clones || 0, revenue: x.revenue || 0, stars: x.stars || 0, forks: x.forks || 0, marketDownloads: x.marketDownloads || 0, marketDownloadsNpm: x.marketDownloadsNpm || 0, marketDownloadsNpmmirror: x.marketDownloadsNpmmirror || 0, marketCheckedAtMs: x.marketCheckedAtMs || 0, marketSinceMs: x.marketSinceMs || 0, marketUntilMs: x.marketUntilMs || 0 })
       }
-      channels.sort((a, b) => b.downloads - a.downloads)
+      // 固定渠道顺序（npm → npmmirror → GitHub → DSH市场），避免不同项目行序不一致
+      channels.sort((a, b) => (rank[a.channelId] ?? 89) - (rank[b.channelId] ?? 89))
       for (const k of Object.keys(totals)) totals[k] += sum[k]
       perProject.push({ projectId: p.id, name: p.name, type: p.type, stage: p.stage, channels, ...sum })
     }

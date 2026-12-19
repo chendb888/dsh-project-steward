@@ -28,9 +28,23 @@ export const adapters = {
           const j = await r.json()
           const days = j.downloads || []
           const raw = days.reduce((a, d) => a + (d.downloads || 0), 0)
-          const last = days[days.length - 1] // npm 最新报告日
-          const downloadsYesterday = last?.downloads || 0
-          metrics[l.id] = { downloads: raw, downloadsRaw: raw, downloadsYesterday }
+          // npm 下载数据有约 1 天延迟：区间最后一天常是 0（未出数）。昨日改取官方 last-day 报告日
+          let downloadsYesterday = 0
+          let downloadsLastDayMs = 0
+          try {
+            const r2 = await f(`https://api.npmjs.org/downloads/point/last-day/${encodeURIComponent(pkg)}`)
+            const j2 = await r2.json()
+            if (Number.isFinite(j2?.downloads)) {
+              downloadsYesterday = j2.downloads
+              if (j2.end) downloadsLastDayMs = Date.parse(j2.end + 'T00:00:00Z')
+            }
+          } catch {}
+          if (!downloadsLastDayMs) {
+            const last = days[days.length - 1]
+            downloadsYesterday = last?.downloads || 0
+            if (last?.day) downloadsLastDayMs = Date.parse(last.day + 'T00:00:00Z')
+          }
+          metrics[l.id] = { downloads: raw, downloadsRaw: raw, downloadsYesterday, downloadsLastDayMs }
         } catch { metrics[l.id] = { downloads: 0, downloadsRaw: 0, downloadsYesterday: 0 } }
       }
       return { metrics, comments: [], payments: [] }
@@ -113,7 +127,16 @@ export const adapters = {
         const e = list.find(x => x.npm === pkg || (x.name || '').includes(short))
         // DSH 市场通过 npm 安装，市场侧安装量已包含在 npm 下载中：不写入 downloads（避免与 npm 重复计入合计），
         // 官方市场自己的数字放 marketDownloads（界面「市场统计」列显示）。
-        metrics[l.id] = { downloads: 0, stars: e?.stars || 0, marketDownloads: e?.downloads || 0 }
+        const dayMs = (d, withTime) => { try { return d ? (withTime ? Date.parse(d) : Date.parse(String(d).slice(0, 10) + 'T00:00:00Z')) || 0 : 0 } catch { return 0 } }
+        metrics[l.id] = {
+          downloads: 0, stars: e?.stars || 0,
+          marketDownloads: e?.downloads || 0,
+          marketDownloadsNpm: e?.downloadsNpm || 0,
+          marketDownloadsNpmmirror: e?.downloadsNpmmirror || 0,
+          marketCheckedAtMs: dayMs(e?.downloadsCheckedAt, true),
+          marketSinceMs: dayMs(e?.downloadsStart, false),
+          marketUntilMs: dayMs(e?.downloadsEnd, false),
+        }
       }
       return { metrics, comments: [], payments: [] }
     },

@@ -126,6 +126,8 @@ window.__ModuleLoader__.load({
       const sorted = [...pp].sort((a, b) => (b.downloadsCumulative || 0) - (a.downloadsCumulative || 0))
       const cell = (v, color) => h('td', { style: { ...T.td, color: color || text, fontWeight: 600 } }, count(v))
       const tdNum = (v, color) => h('td', { style: { ...T.td, padding: '10px 8px', textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: 600, color: color || text } }, count(v))
+      const chCat = id => (channels || []).find(c => c.id === id)?.category || ''
+      const day = ms => { try { return ms ? new Date(ms).toISOString().slice(5, 10) : '' } catch { return '' } }
       const detail = sel && h('div', { style: T.overlay, onClick: () => setSel(null) }, h('div', { style: T.drawer, onClick: e => e.stopPropagation() },
         h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '16px' } },
           h('div', { style: { fontWeight: 700, fontSize: '17px' } }, sel.name),
@@ -138,16 +140,30 @@ window.__ModuleLoader__.load({
         h('div', { style: T.panelTitle }, '分渠道明细'),
         h('div', { style: { border: '1px solid ' + border, borderRadius: '12px', overflow: 'hidden', background: bg } },
           h('table', { style: { ...T.table, tableLayout: 'fixed' } },
-            h('colgroup', null, h('col', { style: { width: '19%' } }), h('col', { style: { width: '14%' } }), h('col', { style: { width: '16%' } }), h('col', { style: { width: '11%' } }), h('col', { style: { width: '13%' } }), h('col', { style: { width: '13%' } }), h('col', { style: { width: '14%' } })),
+            h('colgroup', null, h('col', { style: { width: '17%' } }), h('col', { style: { width: '12%' } }), h('col', { style: { width: '23%' } }), h('col', { style: { width: '10%' } }), h('col', { style: { width: '12%' } }), h('col', { style: { width: '12%' } }), h('col', { style: { width: '14%' } })),
             h('thead', null, h('tr', null, ['渠道', '下载', '市场统计', '昨日', '浏览', '克隆', '留言'].map((x, i) => h('th', { key: x, style: { ...T.th, fontSize: '11px', padding: '9px 8px', textAlign: i === 0 ? 'left' : 'right', whiteSpace: 'nowrap' } }, x)))),
-            h('tbody', null, (sel.channels || []).map((c, i) => h('tr', { key: i, style: { background: i % 2 ? 'transparent' : 'rgba(127,127,127,.05)' } },
-              h('td', { style: { ...T.td, padding: '10px 8px' } }, h('span', { style: { ...T.badge, background: BRAND_SOFT, color: BRAND } }, chName(c.channelId))),
-              h('td', { style: { ...T.td, padding: '10px 8px', textAlign: 'right', fontWeight: 700, fontVariantNumeric: 'tabular-nums' } }, isMarketCh(c.channelId) ? '—' : count(c.downloads)),
-              h('td', { style: { ...T.td, padding: '10px 8px', textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: isMarketCh(c.channelId) && (c.marketDownloads || 0) > 0 ? 700 : 500, color: isMarketCh(c.channelId) ? ((c.marketDownloads || 0) > 0 ? BRAND : sub) : sub } }, isMarketCh(c.channelId) ? ((c.marketDownloads || 0) > 0 ? count(c.marketDownloads) : '—') : ''),
-              tdNum(c.downloadsYesterday, c.downloadsYesterday > 0 ? C.listed : sub),
-              tdNum(c.views), tdNum(c.clones), tdNum(c.comments)))))),
+            h('tbody', null, (sel.channels || []).map((c, i) => {
+              const cat = chCat(c.channelId)
+              const numTd = (v, color) => h('td', { style: { ...T.td, padding: '10px 8px', textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: 700, color: color || text } }, count(v))
+              const dashTd = h('td', { style: { ...T.td, padding: '10px 8px', textAlign: 'right', color: sub } }, '—')
+              const mk = c.marketDownloads || 0
+              return h('tr', { key: i, style: { background: i % 2 ? 'transparent' : 'rgba(127,127,127,.05)' } },
+                h('td', { style: { ...T.td, padding: '10px 8px' } }, h('span', { style: { ...T.badge, background: BRAND_SOFT, color: BRAND } }, chName(c.channelId))),
+                (cat === 'npm-registry' || cat === 'mirror') ? numTd(c.downloads) : dashTd,
+                cat === 'plugin-market' ? h('td', { style: { ...T.td, padding: '10px 8px', textAlign: 'right' } },
+                  mk > 0 ? h('div', null,
+                    h('div', { style: { fontWeight: 700, color: BRAND, fontVariantNumeric: 'tabular-nums' } }, count(mk)),
+                    h('div', { style: { fontSize: '9.5px', color: sub, marginTop: '2px', whiteSpace: 'nowrap' } }, (c.marketDownloadsNpm || c.marketDownloadsNpmmirror) ? ('npm ' + count(c.marketDownloadsNpm || 0) + ' + 镜像 ' + count(c.marketDownloadsNpmmirror || 0)) : '官方市场快照'),
+                    h('div', { style: { fontSize: '9.5px', color: sub, marginTop: '1px', whiteSpace: 'nowrap' } }, '快照 ' + (day(c.marketCheckedAtMs) || day(c.marketUntilMs) || '—'))) :
+                  h('div', { style: { color: sub } }, '—'),
+                  mk > 0 ? null : h('div', { style: { fontSize: '9.5px', color: sub, marginTop: '2px' } }, '官方待探测')) : h('td', { style: { ...T.td, padding: '10px 8px' } }),
+                cat === 'npm-registry' ? numTd(c.downloadsYesterday, c.downloadsYesterday > 0 ? C.listed : sub) : dashTd,
+                cat === 'source-repo' ? numTd(c.views) : dashTd,
+                cat === 'source-repo' ? numTd(c.clones) : dashTd,
+                cat === 'source-repo' ? numTd(c.comments) : dashTd)
+            })))),
         h('div', { style: { fontSize: '10.5px', color: sub, marginTop: '12px', lineHeight: 1.7, padding: '0 2px' } },
-          '下载合计 = 各渠道「下载」列之和（npm 含命令行安装；npmmirror 为镜像）。DSH 市场经 npm 安装，不重复计入下载；「市场统计」为 DSH 官方市场自己的安装量快照（— = 官方尚未探测到，审核中/刚发布）。浏览/克隆/留言来自 GitHub。')))
+          '下载合计 = npm + npmmirror（本站实时统计）。DSH 市场经 npm 安装、不是独立下载渠道，不重复计入；「市场统计」是官方市场自己的快照（内容为官方市场的 npm + 镜像总量，快照日期见单元格），官方快照时间与这里的统计窗口不同，所以数字会有少量差异（如 管家：本站 1,263 / 官方快照 1,247），— 表示官方尚未探测到。昨日取 npm 官方最新报告日（有 1 天延迟）。浏览/克隆/留言仅来自 GitHub；「—」表示该渠道不提供此指标。')))
       return h('div', { style: T.panel },
         h('div', { style: T.panelTitle }, '📊 销售统计（各商品运营情况）', h('span', { style: { fontSize: '11px', color: sub, marginLeft: 'auto' } }, '点击商品行打开分渠道详情')),
         sorted.length === 0 ? h('div', { style: { color: sub, fontSize: '12px' } }, '暂无采集数据。') :

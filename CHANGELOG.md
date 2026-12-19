@@ -3,6 +3,13 @@
 本文件记录 `@chendb888/dsh-project-steward`（项目管家）逐版本变更。
 格式参考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [SemVer](https://semver.org/)。
 
+## [0.1.17] - 2026-12-18
+
+### Fixed
+- **「昨日」显示 0**：npm 下载数据约有 1 天延迟，原实现取区间最后一天（未出数 = 0）。改为取 npm 官方 `downloads/point/last-day` 报告日（如 管家 13 / 看板 35 / 图纸库 304），并记录报告日时间。
+- **DSH 市场「市场统计」口径说清**：官方市场的 `downloads` 实为官方自己的 npm + npmmirror 总量快照；采集器现在同时保存 `downloadsNpm / downloadsNpmmirror / downloadsCheckedAt / downloadsStart / downloadsEnd`，界面显示「npm X + 镜像 Y」「快照 MM-DD」，可解释与本站合计的少量差异。
+- **分渠道明细统一表达**：固定渠道顺序（npm → npmmirror → GitHub → DSH市场）；渠道不提供的指标一律显示「—」而非 0（npm 的浏览/克隆/留言、GitHub 的下载、镜像/市场的昨日等）；底部说明重写。
+
 ## [0.1.16] - 2026-12-18
 
 ### Changed
