@@ -46,7 +46,8 @@ export class Collector {
 
   async _collectChannel(channel) {
     const run = { id: genId('cr'), channelId: channel.id, listingIds: [], startedAt: now(), status: 'running', metricsWritten: 0, newComments: 0, newPayments: 0, staleMarked: false }
-    const listings = this.store.list('listings').filter(l => l.channelId === channel.id && l.status === 'listed')
+    // DSH 市场：收录审核中的 listing 也采市场侧统计（官方市场还没合并收录 PR 时也能显示“待探测/0”）
+    const listings = this.store.list('listings').filter(l => l.channelId === channel.id && (l.status === 'listed' || (channel.category === 'plugin-market' && ['submitted', 'reviewing'].includes(l.status))))
     run.listingIds = listings.map(l => l.id)
     const adapter = this.adapters[channel.category]
     if (!adapter || listings.length === 0) {

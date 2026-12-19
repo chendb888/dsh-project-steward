@@ -23,7 +23,7 @@ function readPkg(root) {
 }
 
 // 读取 GitHub token：环境变量优先，其次 gh CLI 的凭据（gh auth token）
-function defaultGhToken() {
+export function defaultGhToken() {
   const t = process.env.GITHUB_TOKEN || process.env.GH_TOKEN
   if (t) return t
   try {

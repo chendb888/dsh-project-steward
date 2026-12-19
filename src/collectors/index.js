@@ -106,27 +106,14 @@ export const adapters = {
       if (!list) {
         try { const r = await f('https://awesome-dsh-plugin.com/plugins.json'); const j = await r.json(); const idx = j.plugins || j; list = Array.isArray(idx) ? idx : Object.values(idx || {}); if (!injected) _marketIdx = { at: Date.now(), list } } catch { list = injected ? [] : (_marketIdx.list || []) }
       }
-      const fmt = d => d.toISOString().slice(0, 10)
-      const end = new Date(); end.setUTCDate(end.getUTCDate() - 1)
-      const start = new Date(end); start.setUTCDate(start.getUTCDate() - 29)
       for (const l of listings) {
         const pkg = l.pkgName || l.name || ''
         const short = pkg.split('/').pop()
         if (!short) { metrics[l.id] = { downloads: 0, stars: 0, marketDownloads: 0 }; continue }
         const e = list.find(x => x.npm === pkg || (x.name || '').includes(short))
-        // DSH 市场渠道的下载量计入 downloads（合计= 分渠道下载之和）；市场侧快照同时保留 marketDownloads
-        let marketDownloads = e?.downloads
-        // 官方市场暂未出数（条目还没做 npm 映射，或还在收录审核）：官方市场探针本身也取 npm 下载量，
-        // 这里用同口径 npm 近 30 天下载回填，保证 DSH市场 列有真实可核对的数字
-        if (marketDownloads == null) {
-          try {
-            const r = await f(`https://api.npmjs.org/downloads/point/${fmt(start)}:${fmt(end)}/${encodeURIComponent(pkg)}`)
-            const j = await r.json()
-            marketDownloads = Number.isFinite(j?.downloads) ? j.downloads : 0
-          } catch { marketDownloads = 0 }
-        }
-        marketDownloads = marketDownloads || 0
-        metrics[l.id] = { downloads: marketDownloads, stars: e?.stars || 0, marketDownloads }
+        // DSH 市场通过 npm 安装，市场侧安装量已包含在 npm 下载中：不写入 downloads（避免与 npm 重复计入合计），
+        // 官方市场自己的数字放 marketDownloads（界面「市场统计」列显示）。
+        metrics[l.id] = { downloads: 0, stars: e?.stars || 0, marketDownloads: e?.downloads || 0 }
       }
       return { metrics, comments: [], payments: [] }
     },

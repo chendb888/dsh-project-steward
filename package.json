@@ -1,6 +1,6 @@
 {
   "name": "@chendb888/dsh-project-steward",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "type": "module",
   "description": "项目管家：软件项目发布/上架/运营统一管家——百货分区货架、常驻迷你条、全自动发布、定时采集、市场情报",
   "meta": {

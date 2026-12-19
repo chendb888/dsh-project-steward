@@ -3,6 +3,17 @@
 本文件记录 `@chendb888/dsh-project-steward`（项目管家）逐版本变更。
 格式参考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [SemVer](https://semver.org/)。
 
+## [0.1.13] - 2026-12-18
+
+### Fixed
+- **下载重复计算**：DSH 市场通过 npm 安装，市场侧安装量已包含在 npm 下载中。`plugin-market` 采集器不再把市场侧数字写进 `downloads`（只进 `marketDownloads`），也去掉 0.1.12 的 npm 回填；「下载合计」只等于各渠道「下载」列之和，不再出现 npm 与 DSH市场 两个相同数字。
+- **分渠道明细新增「市场统计」列**：显示 DSH 官方市场自己的安装量快照（不参与合计）；未探测到时显示 0 / —。
+- **一键部署全市场远程源码识别**：`effProject` 快照替换 rootPath 后补 `sourceMode: 'remote'`，修复 GitHub URL 项目（无 `sourceMode` 字段的旧数据）在 deployAll/流水线中被误当本地目录的问题；部署版本兜底支持本地未发 npm 的 package.json 版本。
+- DSH 市场收录审核中（submitted/reviewing）的 listing 也参与市场侧采集；`_marketEvidence` 查找开放 PR 时带 GitHub 凭据（避免匿名 API 限流导致重复开 PR）。
+
+### Tests
+- `verify-remote.mjs` 更新 DSH 市场断言（不重复计入）+ deployAll 端到端检查，共 72 项 ALL PASS。
+
 ## [0.1.12] - 2026-12-18
 
 ### Added

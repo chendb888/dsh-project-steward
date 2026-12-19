@@ -122,6 +122,7 @@ window.__ModuleLoader__.load({
       const pp = (summary?.perProject || []).filter(p => listedIds.has(p.projectId) || (p.channels && p.channels.length > 0))
       const [sel, setSel] = useState(null)
       const chName = id => (channels || []).find(c => c.id === id)?.name || { 'ch-npmjs': 'npm', 'ch-npmmirror': 'npmmirror', 'ch-github': 'GitHub', 'ch-dsh-market': 'DSH市场', 'ch-itch-io': 'itch', 'ch-steam': 'Steam' }[id] || id
+      const isMarketCh = id => (channels || []).find(c => c.id === id)?.category === 'plugin-market'
       const sorted = [...pp].sort((a, b) => (b.downloadsCumulative || 0) - (a.downloadsCumulative || 0))
       const cell = (v, color) => h('td', { style: { ...T.td, color: color || text, fontWeight: 600 } }, count(v))
       const detail = sel && h('div', { style: T.overlay, onClick: () => setSel(null) }, h('div', { style: T.drawer, onClick: e => e.stopPropagation() },
@@ -130,14 +131,15 @@ window.__ModuleLoader__.load({
           [['下载合计', sel.downloadsCumulative, BRAND], ['浏览', sel.views, '#0ea5e9'], ['克隆', sel.clones, '#22a06b'], ['留言', sel.comments, '#f5a623']].map(([l, v, c]) => h('div', { key: l }, h('div', { style: { fontSize: '22px', fontWeight: 800, color: c } }, count(v)), h('div', { style: { fontSize: '11px', color: sub } }, l)))),
         h('div', { style: T.panelTitle }, '分渠道明细'),
         h('table', { style: T.table },
-          h('thead', null, h('tr', null, ['渠道', '下载', '昨日', '浏览', '克隆', '留言'].map(x => h('th', { key: x, style: T.th }, x)))),
+          h('thead', null, h('tr', null, ['渠道', '下载', '市场统计', '昨日', '浏览', '克隆', '留言'].map(x => h('th', { key: x, style: T.th }, x)))),
           h('tbody', null, (sel.channels || []).map((c, i) => h('tr', { key: i },
             h('td', { style: T.td }, h('span', { style: { ...T.badge, background: '#333', color: '#ddd' } }, chName(c.channelId))),
             h('td', { style: { ...T.td, fontWeight: 700 } }, count(c.downloads)),
+            isMarketCh(c.channelId) ? cell(c.marketDownloads, (c.marketDownloads || 0) > 0 ? BRAND : sub) : h('td', { style: { ...T.td, color: sub } }, '—'),
             cell(c.downloadsYesterday, c.downloadsYesterday > 0 ? C.listed : sub),
             cell(c.views), cell(c.clones), cell(c.comments)))))),
         h('div', { style: { fontSize: '11px', color: sub, marginTop: '10px', lineHeight: 1.7 } },
-          '说明：下载合计 = 下表「下载」列之和。npm 含命令行安装；npmmirror 为镜像渠道；DSH市场 为 DSH 官方插件市场（awesome-dsh-plugin.com）的安装量快照，官方暂未出数时按同源 npm 近 30 天下载回填（与 npm 统计时段可能不同、存在重叠）。浏览 / 克隆 / 留言来自 GitHub（留言 = issues + issue 评论 + Discussions）。'))
+          '说明：下载合计 = 下表「下载」列之和（npm 含命令行安装；npmmirror 为镜像渠道）。DSH 市场通过 npm 安装，其安装量已包含在 npm 下载中，故「下载」列为 0、不重复计入合计；「市场统计」列是 DSH 官方插件市场（awesome-dsh-plugin.com）显示的市场侧安装量快照（统计时段可能与 npm 不同），0 / — 表示官方市场尚未探测到（如插件刚发布或收录 PR 审核中）。浏览 / 克隆 / 留言来自 GitHub（留言 = issues + issue 评论 + Discussions）。'))
       return h('div', { style: T.panel },
         h('div', { style: T.panelTitle }, '📊 各商品运营情况', h('span', { style: { fontSize: '11px', color: sub, marginLeft: 'auto' } }, '点击商品行打开详情')),
         sorted.length === 0 ? h('div', { style: { color: sub, fontSize: '12px' } }, '暂无采集数据。') :

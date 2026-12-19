@@ -8,7 +8,7 @@ import { ListingMgr } from './listing.js'
 import { Ops } from './ops.js'
 import { Collector } from './collector-sched.js'
 import { deriveMeta } from './collector-sched.js'
-import { executePublish } from './publish/index.js'
+import { executePublish, defaultGhToken } from './publish/index.js'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Market } from './market/analyze.js'
@@ -89,7 +89,10 @@ export class StewardService {
     let openPr = null
     try {
       if (repo) {
-        const r = await fetchImpl('https://api.github.com/repos/awesome-dsh-plugin/awesome-dsh-plugin/pulls?state=open&per_page=100')
+        const token = (this.pipeline.publishIo && Object.prototype.hasOwnProperty.call(this.pipeline.publishIo, 'ghToken')) ? (this.pipeline.publishIo.ghToken || null) : ((process.env.GITHUB_TOKEN || process.env.GH_TOKEN) || defaultGhToken())
+        const headers = { 'User-Agent': 'dsh-project-steward' }
+        if (token) headers.Authorization = `Bearer ${token}`
+        const r = await fetchImpl('https://api.github.com/repos/awesome-dsh-plugin/awesome-dsh-plugin/pulls?state=open&per_page=100', { headers })
         const prs = await r.json()
         if (Array.isArray(prs)) openPr = prs.find(pr => `${pr.title || ''} ${pr.body || ''}`.toLowerCase().includes(repo.repo.toLowerCase()))
       }
@@ -119,10 +122,18 @@ export class StewardService {
             if (r.ok !== false) { const j = await r.json(); ver = j?.['dist-tags']?.latest }
           } catch {}
         }
-        if (!ver) ver = (await this.pipeline._snapshotVersion(project).catch(() => null)) || this._latestReleaseVersion(project.id)
+        if (!ver) {
+          // 本地源码 / GitHub 仓库 / npm 包：统一兜底读 package.json 版本（本地项目未发布 npm 时也能部署）
+          try {
+            const root = isRemote(project) ? await this.remote.ensureSnapshot(project) : project.rootPath
+            const pkg2 = JSON.parse(readFileSync(join(String(root || ''), 'package.json'), 'utf8'))
+            if (pkg2.version) ver = String(pkg2.version)
+          } catch {}
+        }
+        if (!ver) ver = this._latestReleaseVersion(project.id)
         out.version = ver || null
         if (!ver) { out.error = '无法确定版本（无 release / 无 package.json）'; results.push(out); continue }
-        const effProject = isRemote(project) ? { ...project, rootPath: await this.remote.ensureSnapshot(project) } : project
+        const effProject = isRemote(project) ? { ...project, rootPath: await this.remote.ensureSnapshot(project), sourceMode: 'remote' } : project
         let release = this.store.list('releases').find(r => r.projectId === project.id && r.version === ver)
         if (!release) {
           let changelog = `Release ${ver}`

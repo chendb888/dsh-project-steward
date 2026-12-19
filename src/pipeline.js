@@ -93,7 +93,7 @@ export class Pipeline {
     let effProject = project
     if (isRemote(project)) {
       const root = await this.service.remote.ensureSnapshot(project)
-      effProject = { ...project, rootPath: root }
+      effProject = { ...project, rootPath: root, sourceMode: 'remote' }
     }
     const skipReason = isRemote(project) && (
       step.kind === 'cli' ? '远程仓库模式：不执行本地构建/测试命令（无本地工作区与依赖）'
@@ -199,7 +199,7 @@ export class Pipeline {
     const project = this.service.getProject(run.projectId)
     let effProject = project
     if (isRemote(project)) {
-      try { effProject = { ...project, rootPath: await this.service.remote.ensureSnapshot(project) } } catch { /* 快照不可用时按原 rootPath 提取 */ }
+      try { effProject = { ...project, rootPath: await this.service.remote.ensureSnapshot(project), sourceMode: 'remote' } } catch { /* 快照不可用时按原 rootPath 提取 */ }
     }
     const files = run.steps.flatMap(s => s.evidence?.files || [])
     const release = {
