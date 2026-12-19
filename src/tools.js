@@ -47,8 +47,8 @@ export function buildTools(service) {
     },
     {
       name: 'steward_deploy_all',
-      description: '一键部署全市场：把项目（缺省=全部项目）部署/上架到当前全部 active 渠道（npm 发布、npmmirror 镜像核验、GitHub、DSH 市场…），自动创建上架记录并刷新运营数据。',
-      parameters: { type: 'object', properties: { projectId: { type: 'string' }, version: { type: 'string' }, dryRun: { type: 'boolean' } }, additionalProperties: false },
+      description: '一键部署全市场：把选中的项目（projectIds；或 projectId 单个；缺省=全部项目）部署/上架到当前全部 active 渠道（npm 发布、npmmirror 镜像核验、GitHub、DSH 市场…），自动创建上架记录并刷新运营数据。',
+      parameters: { type: 'object', properties: { projectId: { type: 'string' }, projectIds: { type: 'array', items: { type: 'string' } }, version: { type: 'string' }, dryRun: { type: 'boolean' } }, additionalProperties: false },
       execute: async args => guard(inputs.deployAll, args, d => service.deployAll(d, 'agent')),
     },
     {

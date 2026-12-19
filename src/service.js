@@ -107,7 +107,10 @@ export class StewardService {
   // opts: { projectId?, version?, dryRun?, collect? } —— 缺省对全部项目；dryRun 缺省走管线配置。
   async deployAll(opts = {}, actor = 'user') {
     const dry = typeof opts.dryRun === 'boolean' ? opts.dryRun : this.pipeline.dryRun
-    const targets = opts.projectId ? [this.getProject(opts.projectId)].filter(Boolean) : this.listProjects()
+    const all = this.listProjects()
+    const targets = Array.isArray(opts.projectIds)
+      ? all.filter(p => opts.projectIds.includes(p.id))
+      : opts.projectId ? [this.getProject(opts.projectId)].filter(Boolean) : all
     const fetchImpl = this.pipeline.publishIo?.fetch || globalThis.fetch
     const ACTION_BY_CATEGORY = { 'npm-registry': 'npm-publish', 'mirror': 'mirror-verify', 'source-repo': 'github-push', 'plugin-market': 'market-pr', 'game-store': 'itch-butler', 'container-registry': 'docker-push', 'web-deploy': 'web-deploy' }
     const results = []

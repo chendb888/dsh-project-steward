@@ -3,6 +3,15 @@
 本文件记录 `@chendb888/dsh-project-steward`（项目管家）逐版本变更。
 格式参考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [SemVer](https://semver.org/)。
 
+## [0.1.14] - 2026-12-18
+
+### Added
+- **一键部署全市场支持选择项目**：顶部「🚀 一键部署全市场」改为弹窗选择（勾选/全选/清空，显示各项目版本与渠道数），只部署选中的项目；`steward_deploy_all` 工具与 `/api/deploy-all` 均支持 `projectIds`。
+
+### Changed
+- **销售统计 UI 重做**：详情抽屉加宽至 620px；四项指标改为卡片式；分渠道明细数字右对齐 + 等宽数字 + 渠道色标 + 斑马纹；「市场统计」只对 DSH 市场显示（数值或 —）；说明文案缩短；「各商品运营情况」标题改为「销售统计（各商品运营情况）」并增加排名、右对齐数字。
+- `verify-remote.mjs` 新增 projectIds 选中检查（共 73 项 ALL PASS）。
+
 ## [0.1.13] - 2026-12-18
 
 ### Fixed

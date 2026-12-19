@@ -230,6 +230,13 @@ check('deployAll 4 个渠道均处理', (rD?.channels || []).length === 4, (rD?.
 check('deployAll 全部渠道上架（listed）', (rD?.channels || []).every(c => c.status === 'listed'), JSON.stringify(rD?.channels))
 check('deployAll 生成 release 与 4 条 listing', svcD.store.list('releases').some(x => x.projectId === pD.id && x.version === '1.0.0') && svcD.store.list('listings').filter(l => l.projectId === pD.id).length === 4)
 check('deployAll 触发 npm 发布（mock）', callsD.includes('npm'))
+const workD2 = join(tmpdir(), `steward-deploy2-${Date.now()}`)
+mkdirSync(workD2, { recursive: true })
+writeFileSync(join(workD2, 'package.json'), JSON.stringify({ name: 'x-deploy-other', version: '2.0.0' }, null, 2))
+const pD2 = await svcD.registerProject({ name: 'x-deploy-other', rootPath: workD2, type: 'dsh-plugin' }, 'verify')
+const depSel = await svcD.deployAll({ projectIds: [pD.id], dryRun: true })
+check('deployAll 支持选中项目（projectIds）', depSel.results.length === 1 && depSel.results[0].projectId === pD.id && !depSel.results.some(r => r.projectId === pD2.id), JSON.stringify(depSel.results.map(r => r.projectId)))
+rmSync(workD2, { recursive: true, force: true })
 
 rmSync(dataDir, { recursive: true, force: true })
 rmSync(dataDir2, { recursive: true, force: true })
