@@ -3,6 +3,14 @@
 本文件记录 `@chendb888/dsh-project-steward`（项目管家）逐版本变更。
 格式参考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [SemVer](https://semver.org/)。
 
+## [0.1.19] - 2026-12-18
+
+### Added
+- **一键部署全市场包含「版本更新说明」**：`deployAll` 部署每个项目时自动从 `CHANGELOG.md` 提取该版本的完整更新说明（新增 `src/changelog.js`，修复旧实现 `indexOf(version)` 截断 `## [` 标题的问题）；缺失时用本地 git 最近 8 条提交自动生成；写入 release 记录、随部署结果返回，并作为 **GitHub Release** 的 release notes 同步（`github-release` 动作纳入一键部署）。
+- 详情抽屉新增「版本更新说明」区块：列出最近 6 个版本的 changelog；一键部署结果逐项目附版本说明摘要。
+- GitHub Release 改为统一走 API（本地与远程源码一致，带版本说明；已存在则跳过）。
+- `verify-remote.mjs` 新增版本说明提取检查（共 74 项 ALL PASS）。
+
 ## [0.1.18] - 2026-12-18
 
 ### Changed

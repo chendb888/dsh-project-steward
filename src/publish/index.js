@@ -148,6 +148,8 @@ async function marketPr({ project, run, root, io, fetchImpl, token }) {
 }
 
 // 创建一个 GitHub Release（远程 GitHub 源发布用；tag 已存在则跳过）
+import { extractVersionSection } from '../changelog.js'
+
 async function githubRelease({ run, root, io, fetchImpl, token, project }) {
   const repo = githubRepoFor(project, root)
   if (!repo) return ev('github-release：无法确定 GitHub 仓库', { exitCode: 1 })
@@ -155,11 +157,10 @@ async function githubRelease({ run, root, io, fetchImpl, token, project }) {
   const tag = `v${run.version}`
   const exists = await ghApi(fetchImpl, token, `/repos/${repo.owner}/${repo.repo}/releases/tags/${encodeURIComponent(tag)}`)
   if (exists.ok) return ev(`github-release：Release ${tag} 已存在，跳过创建`, { exitCode: 0, skipped: true, published: true, command: `https://github.com/${repo.owner}/${repo.repo}/releases/tag/${tag}` })
-  let notes = `Release ${run.version}`
+  let notes = (run && run.changelog && String(run.changelog).trim()) || `Release ${run.version}`
   try {
-    const cl = readFileSync(join(root, 'CHANGELOG.md'), 'utf8')
-    const idx = cl.indexOf(run.version)
-    if (idx >= 0) notes = cl.slice(idx, idx + 3000).trim() || notes
+    const sec = extractVersionSection(root, run.version)
+    if (sec) notes = sec.slice(0, 4000)
   } catch { /* 无 CHANGELOG 用默认 */ }
   const r = await ghApi(fetchImpl, token, `/repos/${repo.owner}/${repo.repo}/releases`, {
     method: 'POST',
@@ -250,10 +251,6 @@ export async function executePublish(action, { project, run, channel, dryRun = t
     return ev('远程-only 项目没有本地 git 工作树，github-push 不适用', { exitCode: 0, skipped: true })
   }
   if (action === 'github-release') {
-    if (!remote) {
-      const r = runCmd('gh', ['release', 'create', `v${run.version}`, '--title', `v${run.version}`, '--notes', `Release ${run.version}`, '--repo', project.remote || ''], root)
-      return ev(`github-release ${r.code === 0 ? '成功' : '失败'}`, { exitCode: r.code, outputTail: r.out, command: 'gh release create', ...(r.code === 0 ? { published: true } : {}) })
-    }
     return githubRelease({ run, root, io, fetchImpl, token: resolveGhToken(io), project })
   }
   if (action === 'market-pr') {

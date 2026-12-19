@@ -6,6 +6,7 @@ import { runChecker } from './checkers/index.js'
 import { templateFor } from './templates.js'
 import { executePublish } from './publish/index.js'
 import { isRemote } from './remote.js'
+import { extractVersionSection } from './changelog.js'
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -245,10 +246,10 @@ function publishCategory(action) {
   return map[action]
 }
 function extractChangelog(project, version) {
+  const sec = extractVersionSection(project.rootPath, version)
+  if (sec) return sec.slice(0, 3000)
   try {
     const cl = readFileSync(join(project.rootPath, 'CHANGELOG.md'), 'utf8')
-    const idx = cl.indexOf(version)
-    if (idx >= 0) return cl.slice(idx, idx + 500).trim()
     return cl.slice(0, 500).trim() || `release ${version}`
   } catch { return `release ${version}` }
 }

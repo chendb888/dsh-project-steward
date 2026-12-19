@@ -9,6 +9,8 @@ import { Ops } from './ops.js'
 import { Collector } from './collector-sched.js'
 import { deriveMeta } from './collector-sched.js'
 import { executePublish, defaultGhToken } from './publish/index.js'
+import { extractVersionSection } from './changelog.js'
+import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Market } from './market/analyze.js'
@@ -137,11 +139,22 @@ export class StewardService {
         out.version = ver || null
         if (!ver) { out.error = '无法确定版本（无 release / 无 package.json）'; results.push(out); continue }
         const effProject = isRemote(project) ? { ...project, rootPath: await this.remote.ensureSnapshot(project), sourceMode: 'remote' } : project
+        // 版本更新说明：优先 CHANGELOG.md 对应版本整节；缺省时用本地 git 最近提交自动生成
+        let changelog = extractVersionSection(effProject.rootPath, ver)
+        if (!changelog) {
+          try {
+            const g = spawnSync('git', ['-C', effProject.rootPath, 'log', '--pretty=format:- %s', '-n', '8'], { encoding: 'utf8', timeout: 10000 })
+            if (g.status === 0 && (g.stdout || '').trim()) changelog = `## [${ver}]\n\n自动生成（近 8 次提交）：\n${g.stdout.trim()}`
+          } catch {}
+        }
+        if (!changelog) changelog = `Release ${ver}`
+        out.changelog = changelog.slice(0, 800)
         let release = this.store.list('releases').find(r => r.projectId === project.id && r.version === ver)
         if (!release) {
-          let changelog = `Release ${ver}`
-          try { const cl = readFileSync(join(effProject.rootPath, 'CHANGELOG.md'), 'utf8'); const i = cl.indexOf(ver); if (i >= 0) changelog = cl.slice(i, i + 2000).trim() } catch {}
           release = await this.store.create('releases', { id: genId('rel'), projectId: project.id, runId: 'run-deploy-all', version: ver, changelog, artifacts: [], releasedAt: new Date().toISOString() }, actor, 'release-deploy-all')
+        } else if (!dry && changelog && release.changelog !== changelog) {
+          await this.store.update('releases', release.id, d => { d.changelog = changelog }, actor, 'release-changelog').catch(() => {})
+          release = { ...release, changelog }
         }
         let anyListed = false
         for (const channel of this.store.list('channels').filter(c => c.status === 'active')) {
@@ -150,11 +163,19 @@ export class StewardService {
           try {
             let evidence
             if (channel.category === 'plugin-market') evidence = await this._marketEvidence({ project, effProject, channel, version: ver, fetchImpl, dry, io: this.pipeline.publishIo })
-            else evidence = await executePublish(action, { project: effProject, run: { version: ver }, channel, dryRun: dry, io: this.pipeline.publishIo })
+            else evidence = await executePublish(action, { project: effProject, run: { version: ver, changelog }, channel, dryRun: dry, io: this.pipeline.publishIo })
             if (evidence?.code === 'ILLEGAL_ON_PROTECTED') { out.channels.push({ channel: channel.name, action, status: 'failed', summary: evidence.summary }); continue }
             const ok = evidence && (evidence.exitCode === 0 || evidence.skipped)
             if (!ok) { out.channels.push({ channel: channel.name, action, status: 'failed', summary: evidence?.summary || '' }); continue }
             if (dry) { out.channels.push({ channel: channel.name, action, status: 'dry-run', summary: evidence.summary }); continue }
+            if (!dry && channel.category === 'source-repo') {
+              // 同步 GitHub Release（版本更新介绍作为 release notes）
+              try {
+                const relEv = await executePublish('github-release', { project: effProject, run: { version: ver, changelog }, channel, dryRun: dry, io: this.pipeline.publishIo })
+                if (relEv && relEv.exitCode === 0) evidence.summary = (evidence.summary || '') + '；' + (relEv.summary || 'GitHub Release 已同步')
+                else evidence.summary = (evidence.summary || '') + '；GitHub Release 未创建：' + (relEv?.summary || '')
+              } catch (e) { evidence.summary = (evidence.summary || '') + '；GitHub Release 失败：' + String(e.message || e) }
+            }
             const r = await this.listing.autoListFromPublish({ project, channel, release, action, evidence, rootPath: effProject.rootPath, actor })
             if (r.status === 'listed') anyListed = true
             out.channels.push({ channel: channel.name, action, status: r.status, listingId: r.listingId, summary: evidence.summary })

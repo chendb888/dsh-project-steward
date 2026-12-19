@@ -492,6 +492,10 @@ window.__ModuleLoader__.load({
         h('div', { style: { ...T.badge, background: (C[st] || C.draft) + '22', color: C[st] || C.draft, marginBottom: '16px' } }, STATUS_LABEL[st]),
         !detail ? h('div', { style: T.empty }, '加载中…') : h('div', null,
           h('div', { style: T.panelTitle }, '上架渠道'), detail.listings.length ? detail.listings.map(l => h('div', { key: l.id, style: { fontSize: '12px', padding: '4px 0' } }, chName(l.channelId) + ' · ' + (STATUS_LABEL[l.status] || l.status))) : h('div', { style: { fontSize: '12px', color: sub } }, '尚未上架'),
+          h('div', { style: T.panelTitle }, '版本更新说明'),
+          (detail.releases || []).length ? [...detail.releases].sort((a, b) => String(b.releasedAt || '').localeCompare(String(a.releasedAt || ''))).slice(0, 6).map(r => h('div', { key: r.id, style: { border: '1px solid ' + border, borderRadius: '8px', background: layer2, padding: '8px 10px', marginBottom: '8px' } },
+            h('div', { style: { fontWeight: 700, fontSize: '12px', marginBottom: '4px' } }, 'v' + r.version + ' · ' + String(r.releasedAt || '').slice(0, 10)),
+            h('div', { style: { fontSize: '11px', color: sub, whiteSpace: 'pre-wrap', lineHeight: 1.65 } }, (r.changelog || '（无版本说明）').slice(0, 700)))) : h('div', { style: { fontSize: '12px', color: sub } }, '暂无版本说明'),
           h('div', { style: T.panelTitle }, '发布记录'), detail.runs.length ? detail.runs.map(r => h('div', { key: r.id, style: { fontSize: '12px', padding: '4px 0' } }, r.version + ' · ' + r.status)) : h('div', { style: { fontSize: '12px', color: sub } }, '暂无发布 run'),
           h('div', { style: T.panelTitle }, '竞品研判'), detail.marketReport ? h('div', null, h('div', { style: { fontWeight: 700 } }, vl[detail.marketReport.verdict] || detail.marketReport.verdict), h('div', { style: { fontSize: '12px', color: sub, marginTop: '4px' } }, detail.marketReport.summary)) : h('div', { style: { fontSize: '12px', color: sub } }, '尚未扫描竞品'),
           h('div', { style: T.panelTitle }, '最近事件'), detail.events.slice(0, 8).map(e => h('div', { key: e.id, style: { fontSize: '11px', padding: '3px 0', color: sub } }, e.kind + ' · ' + e.text)))))
@@ -658,7 +662,7 @@ window.__ModuleLoader__.load({
           const j = await post('/project-steward/api/deploy-all', { projectIds: uniq })
           if (j.ok) {
             const rs = (j.result && j.result.results) || []
-            const lines = rs.map(r => r.name + '：' + (r.error || (r.channels || []).map(c => c.channel + '=' + c.status).join(' ')))
+            const lines = rs.map(r => r.name + ' v' + (r.version || '') + '：' + (r.error || (r.channels || []).map(c => c.channel + '=' + c.status).join(' ')) + (r.changelog ? '\n  版本说明：' + String(r.changelog).replace(/\s+/g, ' ').slice(0, 150) : ''))
             setMsg('部署完成（' + rs.length + ' 个项目）\n' + lines.join('\n') + (errs.length ? '\n⚠ ' + errs.join('\n') : ''))
             await onDone()
           } else setMsg('部署失败：' + (j.error?.message || j.error || '未知错误') + (errs.length ? '\n' + errs.join('\n') : ''))
