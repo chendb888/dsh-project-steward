@@ -3,6 +3,12 @@
 本文件记录 `@chendb888/dsh-project-steward`（项目管家）逐版本变更。
 格式参考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [SemVer](https://semver.org/)。
 
+## [0.1.23] - 2026-12-18
+
+### Fixed
+- **远程源码项目缺少「多维对比雷达图」**：竞品扫描读取本项目 README 时原来直接用 `project.rootPath`（GitHub / npm URL 对远程-only 项目无法按本地路径读取）→ 特征对比 `featureComparison` 生成失败、雷达图与功能对比矩阵缺失（图纸库项目即属此情况）。现改为远程项目先 `ensureSnapshot` 拉取源码快照，再从快照读 README 生成 `featureComparison.radar`；重新扫描即可出现雷达图。
+- 已重新生成图纸库（p-mxrmwfuq-e363）的竞品报告（9 个同类竞品，雷达图 6 条系列）。
+
 ## [0.1.22] - 2026-12-18
 
 ### Fixed

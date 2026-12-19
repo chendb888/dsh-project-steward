@@ -3,6 +3,7 @@ import { MarketReport, MarketGap, Verdict } from '../schemas.js'
 import { genId, storeError } from '../store.js'
 import { discoverCompetitors } from './discover.js'
 import { buildComparison } from './features.js'
+import { isRemote } from '../remote.js'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -67,7 +68,9 @@ export class Market {
     // R32：按本项目功能逐项对比 + 多维雷达图
     let featureComparison
     try {
-      const myReadme = readFileSync(join(project.rootPath, 'README.md'), 'utf8')
+      // 远程-only 项目（GitHub 仓库 / npm 包 URL）：先从源码快照读 README，否则特征对比与雷达图会缺失
+      const root = isRemote(project) ? await this.service.remote.ensureSnapshot(project) : project.rootPath
+      const myReadme = readFileSync(join(root, 'README.md'), 'utf8')
       featureComparison = await buildComparison(project, myReadme, competitors, { fetch: this.fetch, limit: 5 })
       // 注入我的真实热度到雷达首系列
       if (featureComparison.radar?.series?.[0]) {
