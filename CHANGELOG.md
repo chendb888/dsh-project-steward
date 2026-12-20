@@ -3,6 +3,17 @@
 本文件记录 `@chendb888/dsh-project-steward`（项目管家）逐版本变更。
 格式参考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [SemVer](https://semver.org/)。
 
+## [0.1.25] - 2026-12-19
+
+### Added
+- **一键部署工作流自动写版本更新说明**：新增第一步 `release-notes`（publishAction `release-notes`，模板 `tpl-deploy-all` 自动升级）：若 CHANGELOG.md 无当前版本小节或 README.md 无当前版本号，会
+  - 优先复用 CHANGELOG 中已有的条目；没有则从本地 git 提交（上一 tag 之后）或远程 GitHub commits API（上一次 Release 之后）按新增/修复/其他汇总生成条目；
+  - 写入 CHANGELOG.md（首个版本标题前插入）与 README.md（写入/追加「版本更新说明」章节）；
+  - 本地 git 项目自动 commit（随后由 `github-push` 推送）；远程 GitHub 项目经 GitHub API 提交；快照同步更新（npm 包内 README 等）；
+  - 若 README/CHANGELOG 已写好当前版本则跳过，不覆盖手写内容。
+- 之后 `readme-exists` / `changelog-nonempty` 校验、`release.changelog` 与 GitHub Release notes 都使用这份更新说明。
+- 模板 `tpl-deploy-all` 版本升级：已有模板在下次一键部署时自动更新步骤。
+
 ## [0.1.24] - 2026-12-19
 
 ### Fixed

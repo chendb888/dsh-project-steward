@@ -4,6 +4,10 @@
 
 > 像经营百货商店一样管理你全部**软件项目**的发布、上架与运营。一个 DSH 插件：分区货架看板 + 全自动发布 + 定时运营采集 + 市场竞品情报 + 全项目文档标准。
 
+## 0.1.25 更新说明
+
+- 一键部署工作流新增第一步 **release-notes**：没有版本更新说明时自动生成（复用 CHANGELOG 小节或从 git/GitHub 提交汇总）并写入 CHANGELOG.md / README.md（本地自动 commit 待推送，远程走 GitHub API），再作为 release 说明与 GitHub Release notes。
+
 ## 0.1.24 更新说明
 
 - 修复 Windows 下工作流 `npm-publish` 失败（npm.cmd 需要 shell:true）；一键部署工作流现在能在 Windows 真正发布 npm。

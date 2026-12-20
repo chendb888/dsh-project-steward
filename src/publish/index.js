@@ -180,6 +180,103 @@ export const publishActions = {
   'itch-butler': { channelCategory: 'game-store', label: 'itch butler 上传' },
   'docker-push': { channelCategory: 'container-registry', label: 'Docker 推送' },
   'web-deploy': { channelCategory: 'web-deploy', label: 'Web 部署' },
+  'release-notes': { label: '版本更新说明' },
+}
+
+// 一键部署工作流的第一步：确保当前版本的"版本更新说明"写在 CHANGELOG.md / README.md。
+// 已有（CHANGELOG 含该版本小节或 README 含版本号）则跳过，不覆盖手写内容；
+// 缺失时自动生成：优先用 CHANGELOG 小节里的条目，否则用 git 提交记录（远程项目用 GitHub commits API），
+// 按类别汇总后写入文件；本地 git 仓库自动 commit（后续 github-push 步骤推送），远程 GitHub 项目经 GitHub API 提交。
+async function ensureReleaseNotes({ project, run, root, io, fetchImpl, token, runCmd, remote }) {
+  const version = run.version
+  const date = new Date().toISOString().slice(0, 10)
+  const clPath = join(root, 'CHANGELOG.md'), rdPath = join(root, 'README.md')
+  let changelog = '', readme = ''
+  try { changelog = readFileSync(clPath, 'utf8') } catch {}
+  try { readme = readFileSync(rdPath, 'utf8') } catch {}
+  const sec = extractVersionSection(root, version)
+  const hasCl = !!sec || changelog.includes(version)
+  const hasRd = readme.includes(version)
+  if (hasCl && hasRd) return ev(`release-notes：版本更新说明已存在（CHANGELOG / README 均含 ${version}）`, { exitCode: 0, skipped: true, command: 'CHANGELOG.md / README.md' })
+  let bullets = []
+  if (sec) bullets = sec.split(/\r?\n/).map(l => l.trim()).filter(l => /^[-*]\s+/.test(l))
+  if (!bullets.length) {
+    let commits = []
+    if (!remote) {
+      try {
+        const tagRes = runCmd('git', ['-C', root, 'tag', '--sort=-creatordate'], root)
+        const tags = (tagRes.out || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean)
+        const prevTag = tags.find(t => t !== `v${version}` && t.replace(/^v/, '') !== version)
+        const r = runCmd('git', ['-C', root, 'log', ...(prevTag ? [`${prevTag}..HEAD`] : ['-n', '20']), '--pretty=format:%s'], root)
+        commits = (r.out || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean)
+      } catch {}
+    } else {
+      const repo = githubRepoFor(project, root)
+      if (repo && token) {
+        try {
+          let since = null
+          const rels = await ghApi(fetchImpl, token, `/repos/${repo.owner}/${repo.repo}/releases?per_page=20`)
+          if (rels.ok && Array.isArray(rels.json)) {
+            const prev = rels.json.find(r => r.tag_name && r.tag_name !== `v${version}`)
+            if (prev?.published_at) since = prev.published_at
+          }
+          const cs = await ghApi(fetchImpl, token, `/repos/${repo.owner}/${repo.repo}/commits${since ? `?since=${encodeURIComponent(since)}&per_page=30` : '?per_page=20'}`)
+          if (cs.ok && Array.isArray(cs.json)) commits = cs.json.map(c => String(c.commit?.message || '').split(/\r?\n/)[0].trim()).filter(Boolean)
+        } catch {}
+      }
+    }
+    commits = [...new Set(commits)].filter(s => s && !/^merge\b/i.test(s) && !/^release:/i.test(s))
+    const clean = s => s.replace(/^(feat|fix|docs|chore|refactor|test|perf|style)(\([^)]*\))?:\s*/i, '').trim()
+    const added = commits.filter(s => /^(feat|add|new)/i.test(s) || /新增|添加|支持/.test(s)).map(clean)
+    const fixed = commits.filter(s => /^(fix|bug)/i.test(s) || /修复|修正/.test(s)).map(clean)
+    const rest = commits.filter(s => !added.includes(clean(s)) && !fixed.includes(clean(s))).map(clean)
+    bullets = [...new Set([...added, ...fixed, ...rest])].filter(Boolean).slice(0, 20).map(s => '- ' + s)
+  }
+  const body = bullets.length ? bullets.join('\n') : `- 本次发布 ${version}（未检测到可汇总的提交记录，请补充说明）`
+  const noteForReadme = `### ${version}（${date}）\n\n${body}\n`
+  if (!hasCl) {
+    const md = `## [${version}] - ${date}\n\n${body}\n`
+    if (changelog.trim()) {
+      const lines = changelog.split(/\r?\n/)
+      let idx = lines.findIndex(l => /^##\s/.test(l.trim()))
+      if (idx < 0) idx = lines.length
+      const before = lines.slice(0, idx).join('\n').replace(/\s+$/, '')
+      const after = lines.slice(idx).join('\n').replace(/^\n+/, '')
+      changelog = (before ? before + '\n\n' : '') + md + (after ? '\n' + after : '') + '\n'
+    } else changelog = `# Changelog\n\n${md}`
+    writeFileSync(clPath, changelog, 'utf8')
+  }
+  if (!hasRd) {
+    if (!readme.trim()) readme = `# ${project.name}\n\n${project.notes ? '> ' + project.notes + '\n\n' : ''}## 版本更新说明\n\n${noteForReadme}`
+    else if (/##\s*版本更新说明/.test(readme)) readme = readme.replace(/(##\s*版本更新说明\s*\r?\n)/, `$1\n${noteForReadme}\n`)
+    else readme = (readme.trimEnd() + '\n\n## 版本更新说明\n\n' + noteForReadme).trimEnd() + '\n'
+    writeFileSync(rdPath, readme, 'utf8')
+  }
+  let pushed = ''
+  if (!remote) {
+    try {
+      runCmd('git', ['-C', root, 'add', 'CHANGELOG.md', 'README.md'], root)
+      const r = runCmd('git', ['-c', 'user.name=dsh-project-steward', '-c', 'user.email=steward@localhost', '-C', root, 'commit', '-m', `docs: ${version} 版本更新说明`], root)
+      pushed = `本机已提交（${r.code === 0 ? '成功' : '失败'}），由 github-push 步骤推送`
+    } catch { pushed = '本机提交失败' }
+  } else {
+    const repo = githubRepoFor(project, root)
+    if (repo && token) {
+      try {
+        const pushFile = async (rel, content) => {
+          const cur = await ghApi(fetchImpl, token, `/repos/${repo.owner}/${repo.repo}/contents/${rel}`)
+          const body = { message: `docs: ${version} 版本更新说明`, content: Buffer.from(content, 'utf8').toString('base64') }
+          if (cur.ok && cur.json?.sha) body.sha = cur.json.sha
+          const put = await ghApi(fetchImpl, token, `/repos/${repo.owner}/${repo.repo}/contents/${rel}`, { method: 'PUT', body })
+          if (!put.ok) throw new Error(`PUT ${rel} HTTP ${put.status}`)
+        }
+        if (!hasCl) await pushFile('CHANGELOG.md', changelog)
+        if (!hasRd) await pushFile('README.md', readme)
+        pushed = 'GitHub 已提交'
+      } catch (e) { pushed = 'GitHub 提交失败：' + String(e.message || e) }
+    } else pushed = '无 GitHub 凭据，仅写入发布快照'
+  }
+  return ev(`release-notes：已生成 ${version} 版本更新说明（${bullets.length} 条）；${pushed}`, { exitCode: 0, command: 'CHANGELOG.md / README.md' })
 }
 
 // opts: { project, run, channel, dryRun=true, credentials?, io? }
@@ -256,6 +353,9 @@ export async function executePublish(action, { project, run, channel, dryRun = t
   }
   if (action === 'market-pr') {
     return marketPr({ project, run, root, io, fetchImpl, token: resolveGhToken(io) })
+  }
+  if (action === 'release-notes') {
+    return ensureReleaseNotes({ project, run, root, io, fetchImpl, token: resolveGhToken(io), runCmd, remote })
   }
   // 其它动作（itch/docker/web）：需要对应平台凭据，当前保持 dry-run 替代
   return ev(`${meta.label}：真实执行待凭据接入（当前 dry-run 替代）`, { exitCode: 0, dryRun: true })

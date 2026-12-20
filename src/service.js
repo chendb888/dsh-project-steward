@@ -108,10 +108,9 @@ export class StewardService {
   // 一键部署全市场 = 工作流（run）：创建 run，按模板步骤执行（版本说明校验 → npm → 镜像 → GitHub → GitHub Release → DSH市场），
   // 步骤与证据会出现在"发布记录"中；run 完成后由管线自动建 release（含版本更新说明）与 listing，再刷新运营数据。
   async _ensureDeployWorkflowTemplate(appliesTo) {
-    const existing = this.store.list('templates').find(t => t.id === 'tpl-deploy-all')
-    if (existing) return 'tpl-deploy-all'
     const s = (name, kind, extra = {}) => ({ name, kind, blocking: false, waivable: true, ...extra })
     const steps = [
+      s('release-notes', 'auto-publish', { publishAction: 'release-notes' }),
       s('readme-exists', 'auto-check', { checker: 'readme-exists' }),
       s('changelog-nonempty', 'auto-check', { checker: 'changelog-nonempty' }),
       s('npm-publish', 'auto-publish', { publishAction: 'npm-publish' }),
@@ -120,6 +119,13 @@ export class StewardService {
       s('github-release', 'auto-publish', { publishAction: 'github-release' }),
       s('market-pr', 'auto-publish', { publishAction: 'market-pr', mode: 'ensure' }),
     ]
+    const existing = this.store.list('templates').find(t => t.id === 'tpl-deploy-all')
+    if (existing) {
+      if (JSON.stringify(existing.steps) !== JSON.stringify(steps)) {
+        await this.store.update('templates', 'tpl-deploy-all', d => { d.steps = steps }, 'system', 'deploy-workflow-template')
+      }
+      return 'tpl-deploy-all'
+    }
     await this.store.create('templates', { id: 'tpl-deploy-all', appliesTo: appliesTo || 'dsh-plugin', steps }, 'system', 'deploy-workflow-template')
     return 'tpl-deploy-all'
   }
