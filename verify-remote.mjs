@@ -3,6 +3,7 @@ import { StewardService } from './src/service.js'
 import { isRemote, parseGitHubRepo, parseNpmSource, sameProjectIdentity } from './src/remote.js'
 import { adapters as collectors } from './src/collectors/index.js'
 import { deriveMeta } from './src/collector-sched.js'
+import { discoverCompetitors } from './src/market/discover.js'
 import { rmSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -239,6 +240,24 @@ const pD2 = await svcD.registerProject({ name: 'x-deploy-other', rootPath: workD
 const depSel = await svcD.deployAll({ projectIds: [pD.id], dryRun: true })
 check('deployAll 支持选中项目（projectIds）', depSel.results.length === 1 && depSel.results[0].projectId === pD.id && !depSel.results.some(r => r.projectId === pD2.id), JSON.stringify(depSel.results.map(r => r.projectId)))
 rmSync(workD2, { recursive: true, force: true })
+
+// 12. 竞品发现排除自己及自己账号下的项目
+{
+  const selfP = { id: 'p-self', name: '项目管家', type: 'dsh-plugin', remote: 'https://github.com/chendb888/dsh-project-steward', notes: 'npm 包名 @chendb888/dsh-project-steward' }
+  const comps = await discoverCompetitors(selfP, { fetch: async (url) => {
+    const u = String(url)
+    if (u.includes('registry.npmjs.org/-/v1/search')) return { json: async () => ({ objects: [
+      { package: { name: '@chendb888/dsh-project-steward', description: 'self', links: { npm: 'https://npmjs.com/package/@chendb888/dsh-project-steward' }, keywords: [], date: '2026-01-01', publisher: { username: 'chendb888' } } },
+      { package: { name: '@other/competitor', description: 'c', links: { npm: 'https://npmjs.com/package/@other/competitor' }, keywords: [], date: '2026-01-01', publisher: { username: 'other' } } },
+    ] }) }
+    if (u.includes('api.github.com/search/repositories')) return { json: async () => ({ items: [
+      { full_name: 'chendb888/dsh-project-steward', html_url: 'https://github.com/chendb888/dsh-project-steward', stargazers_count: 1, forks_count: 0, owner: { login: 'chendb888' }, description: 'self', topics: [] },
+      { full_name: 'other/competitor', html_url: 'https://github.com/other/competitor', stargazers_count: 2, forks_count: 1, owner: { login: 'other' }, description: 'c', topics: [] },
+    ] }) }
+    return { json: async () => ({}) }
+  } })
+  check('竞品发现排除自己和自己的项目', comps.length === 2 && comps.every(c => /competitor/.test(c.name)) && !comps.some(c => /chendb888|dsh-project-steward|项目管家/.test(c.name)), comps.map(c => c.name).join(','))
+}
 
 rmSync(dataDir, { recursive: true, force: true })
 rmSync(dataDir2, { recursive: true, force: true })

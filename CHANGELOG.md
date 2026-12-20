@@ -3,6 +3,14 @@
 本文件记录 `@chendb888/dsh-project-steward`（项目管家）逐版本变更。
 格式参考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [SemVer](https://semver.org/)。
 
+## [0.1.26] - 2026-12-19
+
+### Fixed
+- **竞品发现把自己的项目当竞品**：原来只排除 `project.name` 完全相等的候选；项目改名或项目名与 npm 包名不同（如「项目管家」vs `@chendb888/dsh-project-steward`、改名前的 `@chendb888/dsh-project-board`）时，自己的 npm 包 / GitHub 仓库被列为「同类竞品」，导致雷达图与功能矩阵里出现两个“我的项目”。
+- 现在按自身身份集合排除：项目名、notes 里的 npm 包名（含旧名）、GitHub owner/repo、npm scope / publisher、同账号下的其他仓库/包。
+- 已重新生成三个项目的竞品报告（项目管家 9 个、看板 9 个、图纸库 9 个），雷达图与功能逐项对比不再包含自己。
+- `verify-remote.mjs` 新增竞品排除自身检查（共 76 项 ALL PASS）。
+
 ## [0.1.25] - 2026-12-19
 
 ### Added
