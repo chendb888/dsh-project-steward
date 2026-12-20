@@ -184,7 +184,7 @@ export class StewardService {
           const summary = stepsForCat.map(s => s.evidence?.summary).filter(Boolean).join('；')
           if (!dry && release) {
             const listing = this.store.list('listings').find(l => l.projectId === project.id && l.channelId === ch.id && l.releaseId === release.id)
-            out.channels.push({ channel: ch.name, action: stepsForCat.map(s => s._def?.publishAction).join('+'), status: listing ? listing.status : 'failed', listingId: listing?.id, summary })
+            out.channels.push({ channel: ch.name, action: stepsForCat.map(s => s._def?.publishAction).join('+'), status: listing ? listing.status : 'failed', listingId: listing ? listing.id : null, summary })
           } else {
             const st = stepsForCat.find(s => s.status !== 'passed' && s.status !== 'skipped') || stepsForCat[0]
             out.channels.push({ channel: ch.name, action: stepsForCat.map(s => s._def?.publishAction).join('+'), status: dry ? (st.status === 'passed' || st.status === 'skipped' ? 'dry-run' : st.status) : st.status, summary })

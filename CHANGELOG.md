@@ -3,6 +3,13 @@
 本文件记录 `@chendb888/dsh-project-steward`（项目管家）逐版本变更。
 格式参考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [SemVer](https://semver.org/)。
 
+## [0.1.24] - 2026-12-19
+
+### Fixed
+- **Windows 下工作流的 npm 发布失败**：`defaultRunCmd` 在 Windows 用 `shell:false` 调 `npm`（实际为 `npm.cmd`）会 ENOENT，导致一键部署工作流 `npm-publish` 永远失败（图纸库 0.3.5 同步时暴露）。现 Windows 用 `shell:true`。
+- `deployAll` 返回的渠道结果中 `listingId` 缺省为 `null`（避免 undefined 导致结果序列化异常）。
+- `verify-remote.mjs` 仍为 75 项 ALL PASS。
+
 ## [0.1.23] - 2026-12-18
 
 ### Fixed

@@ -12,7 +12,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms))
 
 function defaultRunCmd(cmd, args, cwd) {
   try {
-    const r = spawnSync(cmd, args, { cwd, encoding: 'utf8', timeout: 300000, shell: false })
+    // Windows 下 npm 是 npm.cmd，shell:false 会 ENOENT（spawnSync npm 失败）
+    const r = spawnSync(cmd, args, { cwd, encoding: 'utf8', timeout: 300000, shell: process.platform === 'win32' })
     const out = ((r.stdout || '') + (r.stderr || '')).slice(-4096)
     return { code: r.status ?? 1, out }
   } catch (e) { return { code: 1, out: String(e.message || e) } }
