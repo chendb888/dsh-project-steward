@@ -197,6 +197,8 @@ check('deriveMeta：npm URL 识别包名', deriveMeta({ remote: 'https://www.npm
 check('deriveMeta：GitHub URL 识别仓库', deriveMeta({ remote: 'https://github.com/chendb888/dsh-project-board' }).repo === 'chendb888/dsh-project-board')
 const mirrorRes = await collectors.mirror.fetch([{ id: 'lst-x', pkgName: '@chendb888/dsh-project-board' }], null, { fetch: async (url) => ({ json: async () => ({ downloads: String(url).includes('/downloads/point/last-month/') ? 331 : undefined }) }) })
 check('npmmirror 采集走 downloads API', mirrorRes.metrics['lst-x'].downloads === 331)
+const npmZero = await collectors['npm-registry'].fetch([{ id: 'lst-n', pkgName: 'x-zero-pkg' }], null, { npmRetryDelayMs: 1, fetch: async (url) => ({ json: async () => String(url).includes('downloads/range') ? ({ downloads: [{ day: '2026-12-19', downloads: 0 }] }) : ({ downloads: 0, end: '2026-12-19' }) }) })
+check('npm 统计滚动期返回 0 时不覆盖为 0（跳过写入）', npmZero.metrics['lst-n'] && Object.keys(npmZero.metrics['lst-n']).length === 0, JSON.stringify(npmZero.metrics['lst-n']))
 const marketRes = await collectors['plugin-market'].fetch([{ id: 'lst-m', pkgName: '@chendb888/dsh-project-steward' }], null, { fetch: async () => ({ json: async () => ({ plugins: [{ name: 'dsh-project-steward', npm: '@chendb888/dsh-project-steward', downloads: 1247, stars: 0 }] }) }) })
 check('DSH市场采集：官方市场下载计入 downloads', marketRes.metrics['lst-m'].downloads === 1247 && marketRes.metrics['lst-m'].marketDownloads === 1247)
 const fbRes = await collectors['plugin-market'].fetch([{ id: 'lst-f', pkgName: 'x-fallback-pkg' }], null, { fetch: async (url) => ({ json: async () => String(url).includes('awesome-dsh-plugin.com') ? ({ plugins: [{ name: 'x-fallback-pkg', npm: null, downloads: null }] }) : ({ downloads: 4321 }) }) })

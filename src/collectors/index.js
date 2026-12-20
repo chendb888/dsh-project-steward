@@ -24,28 +24,37 @@ export const adapters = {
         if (!pkg) continue
         try {
           // 下载量=安装量（npm install / dsh plugin add 命令行安装都算，R46）；逐日取昨日新增
-          const r = await f(`https://api.npmjs.org/downloads/range/${fmt(start)}:${fmt(end)}/${encodeURIComponent(pkg)}`)
-          const j = await r.json()
-          const days = j.downloads || []
-          const raw = days.reduce((a, d) => a + (d.downloads || 0), 0)
-          // npm 下载数据有约 1 天延迟：区间最后一天常是 0（未出数）。昨日改取官方 last-day 报告日
-          let downloadsYesterday = 0
-          let downloadsLastDayMs = 0
-          try {
-            const r2 = await f(`https://api.npmjs.org/downloads/point/last-day/${encodeURIComponent(pkg)}`)
-            const j2 = await r2.json()
-            if (Number.isFinite(j2?.downloads)) {
-              downloadsYesterday = j2.downloads
-              if (j2.end) downloadsLastDayMs = Date.parse(j2.end + 'T00:00:00Z')
-            }
-          } catch {}
-          if (!downloadsLastDayMs) {
-            const last = days[days.length - 1]
-            downloadsYesterday = last?.downloads || 0
-            if (last?.day) downloadsLastDayMs = Date.parse(last.day + 'T00:00:00Z')
+          // npm 每日统计滚动更新期间可能短暂返回全 0；重试；仍为 0 则不写入指标（避免把当天覆盖成 0）
+          const retryDelay = io.npmRetryDelayMs ?? 5000
+          let raw = 0, downloadsYesterday = 0, downloadsLastDayMs = 0, ok = false
+          for (let attempt = 0; attempt < 4; attempt++) {
+            try {
+              const r = await f(`https://api.npmjs.org/downloads/range/${fmt(start)}:${fmt(end)}/${encodeURIComponent(pkg)}`)
+              const j = await r.json()
+              const days = j.downloads || []
+              raw = days.reduce((a, d) => a + (d.downloads || 0), 0)
+              downloadsYesterday = 0
+              downloadsLastDayMs = 0
+              // npm 下载数据有约 1 天延迟：昨日取官方 last-day 报告日
+              try {
+                const r2 = await f(`https://api.npmjs.org/downloads/point/last-day/${encodeURIComponent(pkg)}`)
+                const j2 = await r2.json()
+                if (Number.isFinite(j2?.downloads)) {
+                  downloadsYesterday = j2.downloads
+                  if (j2.end) downloadsLastDayMs = Date.parse(j2.end + 'T00:00:00Z')
+                }
+              } catch {}
+              if (!downloadsLastDayMs) {
+                const last = days[days.length - 1]
+                downloadsYesterday = last?.downloads || 0
+                if (last?.day) downloadsLastDayMs = Date.parse(last.day + 'T00:00:00Z')
+              }
+              if (raw > 0 || downloadsYesterday > 0) { ok = true; break }
+            } catch {}
+            if (attempt < 3) await new Promise(res => setTimeout(res, retryDelay))
           }
-          metrics[l.id] = { downloads: raw, downloadsRaw: raw, downloadsYesterday, downloadsLastDayMs }
-        } catch { metrics[l.id] = { downloads: 0, downloadsRaw: 0, downloadsYesterday: 0 } }
+          metrics[l.id] = ok ? { downloads: raw, downloadsRaw: raw, downloadsYesterday, downloadsLastDayMs } : {}
+        } catch { metrics[l.id] = {} }
       }
       return { metrics, comments: [], payments: [] }
     },
