@@ -3,6 +3,16 @@
 本文件记录 `@chendb888/dsh-project-steward`（项目管家）逐版本变更。
 格式参考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [SemVer](https://semver.org/)。
 
+## [0.2.0] - 2026-12-22
+
+### Added
+- **版本管理（跨版本回滚）**：新增侧边栏「🧬 版本管理」页面——选择项目查看全部版本（npm 已发布版本 + 发布台账，按版本降序），显示版本号、发布日期、版本更新说明（来自 CHANGELOG / 台账）、徽标（当前版本 / npm 最新 / 仅台账 / npm 已发布）；可切换「最近 5 个 / 最近 10 个 / 全部」（历史版本不删除，视代码库 / npm 历史而定）；页面顶部显示当前版本、npm 最新版本、总版本数。
+- 每个非当前版本提供「↩ 回滚到此版本」按钮（ConfirmDialog 需填写原因）；仪表盘新增「🧬 版本管理」卡片（各项目当前版本 + 查看/回滚入口）；商品详情抽屉顶部新增「🧬 版本」按钮。
+- 回滚实现：npm `dist-tag add <pkg>@<version> latest`；npmmirror 校验 latest 跟随（重试）；GitHub 将对应 Release 标记为 Latest（没有 Release 时用 tag 现建并设 Latest）；DSH 市场跟随 npm latest（官方探测后生效）；不删除任何已发布版本与代码历史。回滚在台账写 `project.currentVersion` 与「版本回滚：旧→新」事件，项目/货架显示当前版本。
+- 发布工作流完成后自动写入 `currentVersion`；`/api/projects` 的 lastRelease 优先当前版本。
+- 工具与接口：`steward_versions` / `steward_rollback`；`GET /project-steward/api/versions`、`POST /project-steward/api/rollback`。
+- `verify-remote.mjs` 77 项 ALL PASS；另通过版本管理定向测试（列表/回滚/dryRun/limit）。
+
 ## [0.1.27] - 2026-12-20
 
 ### Fixed

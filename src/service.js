@@ -1,6 +1,6 @@
 // 项目管家 · M7 StewardService：唯一写入口的领域组装（02 M7 / 06§1）
 // 组装 Store + Registry，后续任务挂载 pipeline/listing/ops/collector/market。
-import { Store, genId } from './store.js'
+import { Store, genId, storeError } from './store.js'
 import { Registry } from './registry.js'
 import { RemoteSource, isRemote, parseNpmSource, githubRepoFor } from './remote.js'
 import { Pipeline } from './pipeline.js'
@@ -8,9 +8,10 @@ import { ListingMgr } from './listing.js'
 import { Ops } from './ops.js'
 import { Collector } from './collector-sched.js'
 import { deriveMeta } from './collector-sched.js'
-import { executePublish, defaultGhToken } from './publish/index.js'
+import { executePublish, defaultGhToken, rollbackToVersion } from './publish/index.js'
 import { extractVersionSection } from './changelog.js'
 import { spawnSync } from 'node:child_process'
+import { semverCompare } from './pipeline.js'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Market } from './market/analyze.js'
@@ -207,6 +208,67 @@ export class StewardService {
   }
 
   // ---- 聚合投影 ----
+  // 版本管理：列出各版本（npm 已发布 + 台账 release）、当前版本 / npm 最新、版本更新说明
+  async listVersions(projectId, opts = {}) {
+    const project = this.getProject(projectId)
+    if (!project) throw storeError('NOT_FOUND', `项目 ${projectId} 不存在`)
+    const pkgName = this._pkgNameOf(project)
+    const fetchImpl = this.pipeline.publishIo?.fetch || globalThis.fetch
+    let npmMeta = null
+    if (pkgName) {
+      try {
+        const r = await fetchImpl(`https://registry.npmjs.org/${pkgName.replace('/', '%2f')}`)
+        if (r.ok !== false) npmMeta = await r.json()
+      } catch {}
+    }
+    const npmVersions = npmMeta?.versions ? Object.keys(npmMeta.versions) : []
+    const timeMap = npmMeta?.time || {}
+    let root = project.rootPath
+    if (isRemote(project)) { try { root = await this.remote.ensureSnapshot(project) } catch {} }
+    const releases = this.store.list('releases').filter(r => r.projectId === projectId)
+    const all = [...new Set([...npmVersions, ...releases.map(r => r.version)])].sort((a, b) => semverCompare(b, a))
+    const latest = npmMeta?.['dist-tags']?.latest || null
+    const current = project.currentVersion || latest || all[0] || null
+    const limit = Number(opts.limit) > 0 ? Number(opts.limit) : 0
+    const shown = limit ? all.slice(0, limit) : all
+    const versions = shown.map(v => {
+      const rel = releases.find(r => r.version === v)
+      let notes = rel?.changelog || ''
+      if (!notes) { try { notes = extractVersionSection(root, v) || '' } catch {} }
+      return {
+        version: v, date: timeMap[v] || rel?.releasedAt || '', notes: notes || '',
+        isCurrent: v === current, isLatest: v === latest, inLedger: !!rel, inNpm: npmVersions.includes(v),
+      }
+    })
+    return { projectId, name: project.name, pkgName, currentVersion: current, npmLatest: latest, total: all.length, retentionOptions: [5, 10, 20], versions }
+  }
+
+  // 跨版本回滚：把渠道 latest 切回指定版本（npm dist-tag / GitHub Latest Release 等），并记录当前版本
+  async rollbackVersion({ projectId, version, reason, dryRun } = {}, actor = 'user') {
+    const project = this.getProject(projectId)
+    if (!project) throw storeError('NOT_FOUND', `项目 ${projectId} 不存在`)
+    if (!version) throw storeError('INVALID_INPUT', '需要目标版本 version')
+    if (!reason || !String(reason).trim()) throw storeError('INVALID_INPUT', '回滚需要填写原因 reason')
+    const dry = typeof dryRun === 'boolean' ? dryRun : this.pipeline.dryRun
+    const info = await this.listVersions(projectId, { limit: 0 })
+    const target = info.versions.find(v => v.version === version)
+    if (!target) throw storeError('NOT_FOUND', `版本 ${version} 不存在（npm / 台账均未找到）`)
+    if (!target.inNpm && !target.inLedger) throw storeError('INVALID_INPUT', '该版本无法回滚：既不在 npm 也不在台账')
+    const from = info.currentVersion
+    if (from === version) throw storeError('INVALID_INPUT', `当前已是 ${version}`)
+    let effProject = project
+    if (isRemote(project)) { try { effProject = { ...project, rootPath: await this.remote.ensureSnapshot(project), sourceMode: 'remote' } } catch {} }
+    const res = await rollbackToVersion({ project: effProject, pkgName: info.pkgName, version, dryRun: dry, io: this.pipeline.publishIo })
+    // npm 是主渠道：只要 npm 指针切换成功（或未配置 npm）即视为回滚生效；其余渠道失败作为告警保留
+    const npmRes = (res.results || []).find(r => r.channel === 'npm')
+    const ok = dry ? true : (npmRes ? !!npmRes.ok : true)
+    if (!dry && ok) {
+      await this.store.update('projects', projectId, d => { d.currentVersion = version; d.updatedAt = new Date().toISOString() }, actor, 'rollback').catch(() => {})
+      await this.ops.addEvent({ projectId, kind: 'notice', severity: 'warn', text: `版本回滚：${from || '?'} → ${version}（原因：${String(reason).trim()}）` }, actor).catch(() => {})
+    }
+    return { projectId, name: project.name, from, to: version, dryRun: dry, ok, allChannelsOk: res.ok, channels: res.results }
+  }
+
   overview() {
     const projects = this.registry.list()
     const byStage = {}, byType = {}

@@ -70,7 +70,7 @@ export const Project = z.object({
   type: ProjectType, stage: Stage, owner: z.string().optional(), remote: z.string().optional(),
   tags: z.array(z.string()).default([]), notes: z.string().optional(), templateId: z.string().optional(),
   distribution: z.enum(['public', 'custom-private']).default('public'),
-  createdAt: iso, updatedAt: iso, lastReleaseAt: iso.optional(),
+  createdAt: iso, updatedAt: iso, lastReleaseAt: iso.optional(), currentVersion: z.string().optional(),
 })
 export const Channel = z.object({
   id: id('ch'), name: z.string().min(1), category: ChannelCategory,
@@ -211,6 +211,8 @@ export const inputs = {
   releaseWaive: z.object({ runId: z.string(), stepName: z.string(), reason: z.string().min(1) }),
   releaseCancel: z.object({ runId: z.string(), reason: z.string().min(1) }),
   deployAll: z.object({ projectId: z.string().optional(), projectIds: z.array(z.string()).optional(), version: z.string().optional(), dryRun: z.boolean().optional() }),
+  versions: z.object({ projectId: z.string(), limit: z.number().int().min(0).optional() }),
+  rollback: z.object({ projectId: z.string(), version: z.string().min(1), reason: z.string().min(1), dryRun: z.boolean().optional() }),
   listingCreate: z.object({ projectId: z.string(), channelId: z.string(), releaseId: z.string() }),
   listingUpdate: z.object({ listingId: z.string(), to: ListingStatus, note: z.string().optional(), platformUrl: z.string().optional() }),
   channelAdd: z.object({ name: z.string().min(1), category: ChannelCategory, materialTemplate: z.array(MaterialItem).optional(), credentialRef: CredentialRef.optional(), url: z.string().optional() }),

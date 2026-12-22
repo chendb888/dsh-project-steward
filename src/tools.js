@@ -52,6 +52,18 @@ export function buildTools(service) {
       execute: async args => guard(inputs.deployAll, args, d => service.deployAll(d, 'agent')),
     },
     {
+      name: 'steward_versions',
+      description: '列出一个项目的版本历史（npm 已发布版本 + 台账 release，含版本更新说明、当前版本、npm 最新版本）。只读。',
+      parameters: { type: 'object', properties: { projectId: { type: 'string' }, limit: { type: 'integer' } }, required: ['projectId'], additionalProperties: false },
+      execute: async args => guard(inputs.versions, args, d => service.listVersions(d.projectId, { limit: d.limit })),
+    },
+    {
+      name: 'steward_rollback',
+      description: '跨版本回滚：把项目的各渠道 latest 切回指定版本（npm dist-tag latest → 该版本、npmmirror 校验、GitHub Release 标为 Latest、DSH市场跟随 npm），需填写 reason。G4 级操作。',
+      parameters: { type: 'object', properties: { projectId: { type: 'string' }, version: { type: 'string' }, reason: { type: 'string' }, dryRun: { type: 'boolean' } }, required: ['projectId', 'version', 'reason'], additionalProperties: false },
+      execute: async args => guard(inputs.rollback, args, d => service.rollbackVersion(d, 'agent')),
+    },
+    {
       name: 'steward_overview',
       description: '全店概览：项目计数/阶段分布/异常聚合/最近活动。只读。',
       parameters: { type: 'object', properties: {}, additionalProperties: false },

@@ -236,7 +236,7 @@ window.__ModuleLoader__.load({
       return { listed, listedListings }
     }
 
-    function Dashboard({ data, goShelf }) {
+    function Dashboard({ data, goShelf, goVersions }) {
       const metric = (field, channelField) => dashboardMetric(data.summary, field, channelField)
       const ov = data.overview || {}
       const fallback = dashboardListingCounts(data.projects)
@@ -263,6 +263,10 @@ window.__ModuleLoader__.load({
             : h('div', { style: { ...T.statNum, color: s.color } }, s.value),
           s.note ? h('div', { style: { fontSize: '10px', color: sub, marginTop: '3px' } }, s.note) : null))),
         h(BreakdownPanel, { summary: data.summary, projects: data.projects, channels: data.channels }),
+        h('div', { style: T.panel }, h('div', { style: T.panelTitle }, '🧬 版本管理', h('span', { style: { ...T.btnGhost, marginLeft: 'auto', padding: '4px 12px' }, onClick: goVersions }, '查看版本 / 回滚 →')),
+          h('div', { style: { display: 'flex', gap: '12px', flexWrap: 'wrap' } }, (data.projects || []).map(p => h('div', { key: p.id, style: { ...T.stat, flex: '1', minWidth: '180px' } },
+            h('div', { style: { fontWeight: 700, fontSize: '12px' } }, p.name),
+            h('div', { style: { ...T.statLabel, marginTop: '4px' } }, '当前版本 ' + (p.currentVersion ? 'v' + p.currentVersion : (p.lastRelease ? 'v' + p.lastRelease.version : '未发布'))))))),
         h('div', { style: T.panel }, h('div', { style: T.panelTitle }, '⚠️ 待处理异常', anomalies.length ? h('span', { style: { ...T.badge, background: 'rgba(229,72,77,.12)', color: C.rejected } }, anomalies.length) : null),
           anomalies.length === 0 ? h('div', { style: { color: sub, fontSize: '12px' } }, '一切正常，暂无异常 🎉') :
           anomalies.map((a, i) => h('div', { key: i, style: { display: 'flex', gap: '8px', padding: '6px 0', borderBottom: '1px solid ' + border, fontSize: '12px' } }, h('span', { style: { color: C.rejected } }, '●'), h('span', null, { 'blocked-run': '发布阻断', 'rejected-listing': '上架被拒', 'expired-reminder': '提醒过期' }[a.kind] || a.kind), h('span', { style: { color: sub, marginLeft: 'auto' } }, a.projectId)))),
@@ -512,7 +516,7 @@ window.__ModuleLoader__.load({
 
 
     // ---- 商品详情抽屉 ----
-    function DetailDrawer({ p, onClose, channels }) {
+    function DetailDrawer({ p, onClose, channels, onVersions }) {
       const [detail, setDetail] = useState(null)
       const [board, setBoard] = useState(null)
       useEffect(() => { api('/project-steward/api/project?id=' + encodeURIComponent(p.id)).then(setDetail).catch(() => {}) }, [p.id])
@@ -520,7 +524,7 @@ window.__ModuleLoader__.load({
       const chName = id => (channels || []).find(c => c.id === id)?.name || id
       const st = statusOf(p)
       return h(React.Fragment, null, h('div', { style: { ...T.overlay, justifyContent: 'flex-end' }, onClick: onClose }, h('div', { style: T.drawer, onClick: e => e.stopPropagation() },
-        h('div', { style: { display: 'flex', gap: '12px', alignItems: 'center', marginBottom: '16px' } }, h(Thumb, { p, size: 56 }), h('div', null, h('div', { style: { fontWeight: 700, fontSize: '16px' } }, p.name), h('div', { style: { fontSize: '12px', color: sub } }, (TYPE_META[p.type] || {}).label + ' · ' + ((p.lastRelease && p.lastRelease.version) || '未发布'))), h('span', { style: { ...T.btnGhost, marginLeft: 'auto' }, onClick: () => setBoard({ projectId: p.id, projectName: p.name }) }, '💬 留言板'), h('span', { style: { ...T.btnGhost }, onClick: onClose }, '✕')),
+        h('div', { style: { display: 'flex', gap: '12px', alignItems: 'center', marginBottom: '16px' } }, h(Thumb, { p, size: 56 }), h('div', null, h('div', { style: { fontWeight: 700, fontSize: '16px' } }, p.name), h('div', { style: { fontSize: '12px', color: sub } }, (TYPE_META[p.type] || {}).label + ' · ' + ((p.lastRelease && p.lastRelease.version) || '未发布'))), onVersions ? h('span', { style: { ...T.btnGhost, marginLeft: 'auto' }, onClick: onVersions }, '🧬 版本') : null, h('span', { style: { ...T.btnGhost, ...(onVersions ? {} : { marginLeft: 'auto' }) }, onClick: () => setBoard({ projectId: p.id, projectName: p.name }) }, '💬 留言板'), h('span', { style: { ...T.btnGhost }, onClick: onClose }, '✕')),
         h('div', { style: { ...T.badge, background: (C[st] || C.draft) + '22', color: C[st] || C.draft, marginBottom: '16px' } }, STATUS_LABEL[st]),
         !detail ? h('div', { style: T.empty }, '加载中…') : h('div', null,
           h('div', { style: T.panelTitle }, '上架渠道'), detail.listings.length ? detail.listings.map(l => h('div', { key: l.id, style: { fontSize: '12px', padding: '4px 0' } }, chName(l.channelId) + ' · ' + (STATUS_LABEL[l.status] || l.status))) : h('div', { style: { fontSize: '12px', color: sub } }, '尚未上架'),
@@ -613,6 +617,61 @@ window.__ModuleLoader__.load({
           h('input', { style: { ...T.search, flex: 1 }, placeholder: '添加网站 URL（如 https://example.com）', value: url, onChange: e => setUrl(e.target.value) }),
           h('span', { style: T.btnGhost, onClick: add }, '＋ 添加网站')))
       return h('div', null, tabBar, tab === 'showcase' ? showcasePanel : maintPanel)
+    }
+
+    // ---- 版本管理 / 跨版本回滚 ----
+    function VersionPage({ data, reload }) {
+      const list = data.projects || []
+      const [pid, setPid] = useState('')
+      const [limit, setLimit] = useState(10)
+      const [info, setInfo] = useState(null)
+      const [busy, setBusy] = useState(false)
+      const [msg, setMsg] = useState('')
+      const [pending, setPending] = useState(null)
+      const load = async (projectId, lim) => {
+        if (!projectId) { setInfo(null); return }
+        try {
+          const j = await api('/project-steward/api/versions?projectId=' + encodeURIComponent(projectId) + '&limit=' + (lim > 0 ? lim : 0))
+          if (j.ok !== false) setInfo(j)
+        } catch {}
+      }
+      useEffect(() => { if (!pid && list.length) setPid(list[0].id) }, [list])
+      useEffect(() => { load(pid, limit) }, [pid, limit])
+      const doRollback = async (version, reason) => {
+        setPending(null); setBusy(true); setMsg('')
+        try {
+          const j = await post('/project-steward/api/rollback', { projectId: pid, version, reason })
+          if (j.ok) {
+            const cs = (j.result && j.result.channels) || []
+            setMsg('回滚' + (j.result.ok ? '完成' : '部分完成') + '：v' + (j.result.from || '?') + ' → v' + j.result.to + '\n' + cs.map(c => c.channel + '：' + (c.ok ? '✓ ' : '✗ ') + c.summary).join('\n'))
+            await load(pid, limit)
+            if (reload) await reload()
+          } else setMsg('回滚失败：' + (j.error?.message || j.error || '未知错误'))
+        } catch (e) { setMsg('回滚失败：' + String(e)) } finally { setBusy(false) }
+      }
+      return h('div', null,
+        h('div', { style: T.panel },
+          h('div', { style: T.panelTitle }, '🧬 版本管理与回滚', h('span', { style: { fontSize: '11px', color: sub, marginLeft: 'auto' } }, '跨版本回滚：npm latest / GitHub Latest Release 切回所选版本')),
+          h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', marginBottom: '10px' } },
+            h('select', { style: { ...T.select, minWidth: '220px' }, value: pid, onChange: e => setPid(e.target.value) }, list.map(p => h('option', { key: p.id, value: p.id }, p.name))),
+            h('span', { style: { fontSize: '12px', color: sub } }, '展示：'),
+            [5, 10, 0].map(n => h('span', { key: n, style: { ...T.btnGhost, padding: '3px 10px', ...(limit === n ? { borderColor: BRAND, color: BRAND } : {}) }, onClick: () => setLimit(n) }, n === 0 ? '全部' : '最近 ' + n + ' 个')),
+            info ? h('span', { style: { fontSize: '11px', color: sub, marginLeft: 'auto' } }, '当前版本 v' + (info.currentVersion || '—') + ' · npm 最新 v' + (info.npmLatest || '—') + ' · 共 ' + info.total + ' 个版本') : null),
+          h('div', { style: { fontSize: '11px', color: sub, marginBottom: '10px' } }, '版本记录来自 npm 与发布台账（不删除历史版本）；上方选择展示条数（视代码库 / npm 历史而定，可最近 5 个、10 个或全部）。回滚只把各渠道 latest 指回所选版本，不删除任何已发布版本。'),
+          msg ? h('div', { style: { fontSize: '12px', color: sub, whiteSpace: 'pre-wrap', marginBottom: '10px', padding: '8px 10px', background: layer2, border: '1px solid ' + border, borderRadius: '8px' } }, msg) : null,
+          !info ? h('div', { style: T.empty }, list.length ? '加载中…' : '请先纳管项目') :
+          info.versions.length === 0 ? h('div', { style: T.empty }, '暂无版本记录') :
+          info.versions.map(v => h('div', { key: v.version, style: { border: '1px solid ' + border, borderRadius: '10px', padding: '10px 12px', marginBottom: '8px', background: v.isCurrent ? BRAND_SOFT : 'transparent' } },
+            h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
+              h('span', { style: { fontWeight: 800, fontSize: '13px' } }, 'v' + v.version),
+              h('span', { style: { fontSize: '11px', color: sub } }, String(v.date || '').slice(0, 10)),
+              v.isCurrent ? h('span', { style: { ...T.badge, background: BRAND, color: '#fff' } }, '当前版本') : null,
+              v.isLatest ? h('span', { style: { ...T.badge, background: 'rgba(34,160,107,.15)', color: C.listed } }, 'npm 最新') : null,
+              (v.inLedger && !v.inNpm) ? h('span', { style: { ...T.badge, background: layer2, color: sub } }, '仅台账') : null,
+              (!v.inLedger && v.inNpm) ? h('span', { style: { ...T.badge, background: layer2, color: sub } }, 'npm 已发布') : null,
+              v.isCurrent ? null : h('span', { style: { ...T.btnGhost, marginLeft: 'auto', padding: '4px 12px', cursor: 'pointer' }, onClick: () => setPending(v.version) }, '↩ 回滚到此版本')),
+            v.notes ? h('div', { style: { fontSize: '11px', color: sub, whiteSpace: 'pre-wrap', lineHeight: 1.65, marginTop: '6px', maxHeight: '150px', overflowY: 'auto' } }, v.notes) : h('div', { style: { fontSize: '11px', color: sub, marginTop: '6px' } }, '（无版本更新说明）')))),
+        pending ? h(ConfirmDialog, { title: '回滚到 v' + pending, detail: '把各渠道 latest 切回 v' + pending + '（npm dist-tag latest / GitHub Latest Release；DSH市场跟随 npm）。不会删除任何已发布版本。', requireReason: true, onCancel: () => setPending(null), onConfirm: reason => doRollback(pending, reason) }) : null)
     }
 
     // ---- 主页面 ----
@@ -753,8 +812,8 @@ window.__ModuleLoader__.load({
       const [deployOpen, setDeployOpen] = useState(false)
       const [collectBusy, setCollectBusy] = useState(false)
       const refreshCollect = async () => { setCollectBusy(true); try { await post('/project-steward/api/collect', {}); await reload() } finally { setCollectBusy(false) } }
-      const NAV = [['dashboard', '🏬', '店铺概况'], ['products', '🛒', '商品货架'], ['market', '📊', '市场情报'], ['website', '🌐', '个人网站'], ['channels', '🔌', '发布渠道'], ['settings', '⚙️', '设置']]
-      const titles = { dashboard: '店铺概况', products: '商品货架', market: '市场情报', website: '个人网站', channels: '发布渠道', settings: '设置' }
+      const NAV = [['dashboard', '🏬', '店铺概况'], ['products', '🛒', '商品货架'], ['versions', '🧬', '版本管理'], ['market', '📊', '市场情报'], ['website', '🌐', '个人网站'], ['channels', '🔌', '发布渠道'], ['settings', '⚙️', '设置']]
+      const titles = { dashboard: '店铺概况', products: '商品货架', versions: '版本管理', market: '市场情报', website: '个人网站', channels: '发布渠道', settings: '设置' }
       // The store already renders Chinese copy. Browser translation can replace React's text nodes before metrics arrive.
       return h('div', { style: T.app, lang: 'zh-CN', translate: 'no', className: 'notranslate' },
         h('div', { style: T.side },
@@ -764,12 +823,13 @@ window.__ModuleLoader__.load({
         h('div', { style: T.body },
           h('div', { style: T.header }, h('span', { style: T.hTitle }, titles[page]), h('input', { style: T.search, placeholder: '搜索商品…（商品货架页可用）' }), h('span', { style: { ...T.btn, marginLeft: 'auto' }, onClick: () => setDeployOpen(true), title: '扫描本地代码与远程仓库 → 选择项目 → 一键部署到全部渠道并刷新数据' }, '🚀 一键部署全市场'), h('span', { style: T.btnGhost, onClick: refreshCollect }, collectBusy ? '采集中…' : '⟳ 刷新运营数据')),
           h('div', { style: T.content },
-            page === 'dashboard' ? h(Dashboard, { data, goShelf: () => setPage('products') }) :
+            page === 'dashboard' ? h(Dashboard, { data, goShelf: () => setPage('products'), goVersions: () => setPage('versions') }) :
             page === 'products' ? h(ProductsPage, { data, onOpen: setOpen }) :
+            page === 'versions' ? h(VersionPage, { data, reload }) :
             page === 'market' ? h(MarketPage, { data, reload }) :
             page === 'website' ? h(WebsitePage) :
             page === 'settings' ? h(SettingsPage, { data }) : h(ChannelsPage, { data }))),
-        open ? h(DetailDrawer, { p: open, onClose: () => setOpen(null), channels: data.channels }) : null,
+        open ? h(DetailDrawer, { p: open, onClose: () => setOpen(null), channels: data.channels, onVersions: () => { setOpen(null); setPage('versions') } }) : null,
         deployOpen ? h(DeployDialog, { projects: data.projects || [], onClose: () => setDeployOpen(false), onDone: reload }) : null)
     }
 

@@ -223,6 +223,8 @@ export class Pipeline {
       }
       createdRelease = await this.store.create('releases', release, actor, 'release')
     }
+    // 记录当前版本（供版本管理 / 回滚使用）
+    await this.store.update('projects', run.projectId, d => { d.currentVersion = run.version; d.lastReleaseAt = now(); d.updatedAt = now() }, actor, 'release-current').catch(() => {})
     // 一键上架：发布成功的 auto-publish 动作自动建/迁移 listing（draft→submitted→listed）
     await this._autoList(run, createdRelease, effProject, project, actor).catch(() => {})
     await this.service.transitionStage(run.projectId, 'operating', actor, 'run done').catch(() => {})

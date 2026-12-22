@@ -10,7 +10,7 @@ const now = () => new Date().toISOString()
 const ev = (summary, extra = {}) => ({ kind: 'command', summary, at: now(), ...extra })
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
-function defaultRunCmd(cmd, args, cwd) {
+export function defaultRunCmd(cmd, args, cwd) {
   try {
     // Windows 下 npm 是 npm.cmd，shell:false 会 ENOENT（spawnSync npm 失败）
     const r = spawnSync(cmd, args, { cwd, encoding: 'utf8', timeout: 300000, shell: process.platform === 'win32' })
@@ -359,4 +359,63 @@ export async function executePublish(action, { project, run, channel, dryRun = t
   }
   // 其它动作（itch/docker/web）：需要对应平台凭据，当前保持 dry-run 替代
   return ev(`${meta.label}：真实执行待凭据接入（当前 dry-run 替代）`, { exitCode: 0, dryRun: true })
+}
+
+// 版本回滚：把各渠道的"最新版本"指针切回指定版本（不改写 npm 历史版本、不删代码）。
+//  npm: dist-tag latest → pkg@version；npmmirror: 校验其 latest 跟随；GitHub: 把 v<version> Release 标为 Latest；
+//  DSH 市场：跟随 npm latest（官方探测后生效）。
+export async function rollbackToVersion({ project, pkgName, version, dryRun = false, io = {} } = {}) {
+  const runCmd = io.runCmd || defaultRunCmd
+  const fetchImpl = io.fetch || globalThis.fetch
+  const token = resolveGhToken(io)
+  const repo = githubRepoFor(project, project.rootPath)
+  const results = []
+  if (pkgName) {
+    if (dryRun) {
+      results.push({ channel: 'npm', ok: true, dryRun: true, summary: `[dry-run] npm dist-tag add ${pkgName}@${version} latest` })
+    } else {
+      const r = runCmd('npm', ['dist-tag', 'add', `${pkgName}@${version}`, 'latest'], io.cwd || process.cwd())
+      results.push({ channel: 'npm', ok: r.code === 0, summary: r.code === 0 ? `npm latest 已指向 ${pkgName}@${version}` : `npm dist-tag 失败：${String(r.out || '').slice(0, 300)}`, out: r.out })
+    }
+  }
+  if (pkgName) {
+    if (dryRun) {
+      results.push({ channel: 'npmmirror', ok: true, dryRun: true, summary: `[dry-run] 校验 npmmirror latest 指向 ${version}` })
+    } else {
+      let latest = null
+      for (let i = 0; i < 4; i++) {
+        try {
+          const r = await fetchImpl(`https://registry.npmmirror.com/${pkgName.replace('/', '%2f')}`)
+          const j = await r.json()
+          latest = j?.['dist-tags']?.latest || null
+          if (latest === version) break
+        } catch {}
+        if (i < 3) await sleep(4000)
+      }
+      results.push({ channel: 'npmmirror', ok: latest === version, summary: latest === version ? `npmmirror latest 已同步为 ${version}` : `npmmirror latest 尚为 ${latest || '未知'}（镜像同步可能延迟，稍后自动跟上）` })
+    }
+  }
+  if (repo) {
+    if (dryRun) {
+      results.push({ channel: 'github', ok: true, dryRun: true, summary: `[dry-run] GitHub Release v${version} 标记为 Latest` })
+    } else if (!token) {
+      results.push({ channel: 'github', ok: false, summary: '缺少 GitHub 凭据（gh auth login 或 GITHUB_TOKEN）' })
+    } else {
+      try {
+        const rel = await ghApi(fetchImpl, token, `/repos/${repo.owner}/${repo.repo}/releases/tags/${encodeURIComponent('v' + version)}`)
+        if (rel.ok && rel.json?.id) {
+          const patch = await ghApi(fetchImpl, token, `/repos/${repo.owner}/${repo.repo}/releases/${rel.json.id}`, { method: 'PATCH', body: { make_latest: 'true' } })
+          results.push({ channel: 'github', ok: patch.ok, summary: patch.ok ? `GitHub Release v${version} 已标记为 Latest` : `GitHub Release Latest 标记失败 HTTP ${patch.status}` })
+        } else {
+          // 该版本没有 GitHub Release：尝试用 tag 现建一个并直接设为 Latest
+          let body = `Rollback to v${version}`
+          try { const sec = extractVersionSection(project.rootPath, version); if (sec) body = sec.slice(0, 4000) } catch {}
+          const created = await ghApi(fetchImpl, token, `/repos/${repo.owner}/${repo.repo}/releases`, { method: 'POST', body: { tag_name: `v${version}`, name: `v${version}`, body, make_latest: 'true' } })
+          results.push({ channel: 'github', ok: created.ok, summary: created.ok ? `已为 v${version} 创建 GitHub Release 并设为 Latest` : `GitHub Release 不存在且创建失败 HTTP ${created.status}` })
+        }
+      } catch (e) { results.push({ channel: 'github', ok: false, summary: 'GitHub Release 操作失败：' + String(e.message || e) }) }
+    }
+  }
+  results.push({ channel: 'DSH市场', ok: true, pending: true, summary: 'DSH 官方市场跟随 npm latest（官方探测后显示回滚后的版本）' })
+  return { version, ok: results.filter(x => !x.pending).every(x => x.ok), results }
 }

@@ -42,7 +42,8 @@ export function registerRoutes(ctx, service) {
       const latest = latestByChannel(metrics)
       const sum = { downloads: 0, views: 0, comments: 0, revenue: 0 }
       for (const m of latest) { sum.downloads += m.metrics.downloads || 0; sum.views += m.metrics.views || 0; sum.comments += m.metrics.comments || 0; sum.revenue += m.metrics.revenue || 0 }
-      const lastRelease = service.store.list('releases').filter(r => r.projectId === p.id).sort((a, b) => b.releasedAt.localeCompare(a.releasedAt))[0]
+      const rels = service.store.list('releases').filter(r => r.projectId === p.id)
+      const lastRelease = (p.currentVersion && rels.find(r => r.version === p.currentVersion)) || rels.slice().sort((a, b) => String(b.releasedAt || '').localeCompare(String(a.releasedAt || '')))[0]
       return { ...p, listings, metrics: sum, lastRelease, channels: listings.map(l => ({ channelId: l.channelId, status: l.status, platformUrl: l.platformUrl })) }
     })
     sendJson(res, 200, { projects, channels: service.store.list('channels') })
@@ -105,6 +106,24 @@ export function registerRoutes(ctx, service) {
     try {
       const b = await body(req)
       const result = await service.deployAll({ projectId: b.projectId, projectIds: b.projectIds, version: b.version, dryRun: b.dryRun }, 'user')
+      sendJson(res, 200, { ok: true, result })
+    } catch (e) { sendJson(res, 200, { ok: false, error: { code: e.code || 'ERROR', message: String(e.message || e) } }) }
+  })
+  reg('/project-steward/api/versions', async (req, res) => {
+    if (!guard(req, res)) return
+    const q = query(req)
+    try {
+      const limit = Number(q.get('limit'))
+      const info = await service.listVersions(q.get('projectId') || '', { limit: Number.isFinite(limit) && limit > 0 ? limit : 0 })
+      sendJson(res, 200, { ok: true, ...info })
+    } catch (e) { sendJson(res, 200, { ok: false, error: { code: e.code || 'ERROR', message: String(e.message || e) } }) }
+  })
+  reg('/project-steward/api/rollback', async (req, res) => {
+    if (!guard(req, res)) return
+    if (req.method !== 'POST') return sendJson(res, 405, { error: 'method-not-allowed' })
+    try {
+      const b = await body(req)
+      const result = await service.rollbackVersion({ projectId: b.projectId, version: b.version, reason: b.reason, dryRun: b.dryRun }, 'user')
       sendJson(res, 200, { ok: true, result })
     } catch (e) { sendJson(res, 200, { ok: false, error: { code: e.code || 'ERROR', message: String(e.message || e) } }) }
   })
