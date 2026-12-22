@@ -3,6 +3,15 @@
 本文件记录 `@chendb888/dsh-project-steward`（项目管家）逐版本变更。
 格式参考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [SemVer](https://semver.org/)。
 
+## [0.2.1] - 2026-12-22
+
+### Added
+- **无版本说明的处理**：版本列表对缺更新说明的版本显示「⚠ 无版本说明」徽标与「✨ 自动补全说明」按钮，回滚确认框也会对该版本额外警告。
+- 新增 `steward_fill_version_notes` 工具与 `POST /project-steward/api/versions/notes`：按「GitHub Release notes → 相邻版本之间的 git / GitHub 提交记录 → 兜底占位」顺序自动补全版本说明，写入台账 `release.changelog`（无 release 记录时补建，`releasedAt` 取 npm 发布时间）；返回来源标记（github-release / commits / placeholder）。
+- 完全找不到依据时写入「该版本未找到对应的 Release 说明或提交记录，请手动补充更新内容」占位，不编造内容。
+- 新版本仍由一键部署工作流第一步 `release-notes` 在发布前自动写好 CHANGELOG / README，本功能用于历史缺失版本与事后补全。
+- 版本管理定向测试新增补全逻辑检查（ALL PASS）。
+
 ## [0.2.0] - 2026-12-22
 
 ### Added

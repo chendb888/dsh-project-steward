@@ -64,6 +64,12 @@ export function buildTools(service) {
       execute: async args => guard(inputs.rollback, args, d => service.rollbackVersion(d, 'agent')),
     },
     {
+      name: 'steward_fill_version_notes',
+      description: '某个版本缺少更新说明时自动补全：GitHub Release notes → 相邻版本之间的 git/GitHub 提交记录 → 兜底占位，写入台账 release.changelog。',
+      parameters: { type: 'object', properties: { projectId: { type: 'string' }, version: { type: 'string' } }, required: ['projectId', 'version'], additionalProperties: false },
+      execute: async args => guard(inputs.versionNotes, args, d => service.fillVersionNotes(d, 'agent')),
+    },
+    {
       name: 'steward_overview',
       description: '全店概览：项目计数/阶段分布/异常聚合/最近活动。只读。',
       parameters: { type: 'object', properties: {}, additionalProperties: false },

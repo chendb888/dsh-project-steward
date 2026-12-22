@@ -269,6 +269,70 @@ export class StewardService {
     return { projectId, name: project.name, from, to: version, dryRun: dry, ok, allChannelsOk: res.ok, channels: res.results }
   }
 
+  // 版本没有更新说明时补全：GitHub Release notes → 相邻版本之间的 git/GitHub 提交记录 → 兜底占位，写入台账
+  async fillVersionNotes({ projectId, version } = {}, actor = 'user') {
+    const project = this.getProject(projectId)
+    if (!project) throw storeError('NOT_FOUND', `项目 ${projectId} 不存在`)
+    const info = await this.listVersions(projectId, { limit: 0 })
+    const idx = info.versions.findIndex(v => v.version === version)
+    if (idx < 0) throw storeError('NOT_FOUND', `版本 ${version} 不存在`)
+    const target = info.versions[idx]
+    if (target.notes && target.notes.trim()) return { projectId, version, notes: target.notes, source: 'existing' }
+    let effRoot = project.rootPath
+    if (isRemote(project)) { try { effRoot = await this.remote.ensureSnapshot(project) } catch {} }
+    const repo = githubRepoFor(project, effRoot)
+    const fetchImpl = this.pipeline.publishIo?.fetch || globalThis.fetch
+    const token = (this.pipeline.publishIo && Object.prototype.hasOwnProperty.call(this.pipeline.publishIo, 'ghToken')) ? this.pipeline.publishIo.ghToken : ((process.env.GITHUB_TOKEN || process.env.GH_TOKEN) || defaultGhToken())
+    const headers = { 'User-Agent': 'dsh-project-steward', Accept: 'application/vnd.github+json' }
+    if (token) headers.Authorization = `Bearer ${token}`
+    let notes = '', source = ''
+    // 1) GitHub Release notes
+    if (repo) {
+      try {
+        const r = await fetchImpl(`https://api.github.com/repos/${repo.owner}/${repo.repo}/releases/tags/${encodeURIComponent('v' + version)}`, { headers })
+        if (r.ok !== false) {
+          const j = await r.json()
+          const body = String(j?.body || '').trim()
+          if (body && !/^Release\s/i.test(body)) { notes = body; source = 'github-release' }
+        }
+      } catch {}
+    }
+    // 2) 相邻版本之间的提交记录
+    if (!notes) {
+      const prev = info.versions[idx + 1]
+      const since = prev?.date && !Number.isNaN(Date.parse(prev.date)) ? new Date(prev.date).toISOString() : null
+      const until = target.date && !Number.isNaN(Date.parse(target.date)) ? new Date(target.date).toISOString() : null
+      let commits = []
+      if (!isRemote(project)) {
+        try {
+          const r = spawnSync('git', ['-C', effRoot, 'log', '--pretty=format:%s', ...(since ? [`--since=${since}`] : []), ...(until ? [`--until=${until}`] : []), '-n', '30'], { encoding: 'utf8', timeout: 15000 })
+          if (r.status === 0) commits = (r.stdout || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean)
+        } catch {}
+      } else if (repo) {
+        try {
+          const q = new URLSearchParams({ per_page: '30' })
+          if (since) q.set('since', since)
+          if (until) q.set('until', until)
+          const r = await fetchImpl(`https://api.github.com/repos/${repo.owner}/${repo.repo}/commits?${q}`, { headers })
+          if (r.ok !== false) { const j = await r.json(); if (Array.isArray(j)) commits = j.map(c => String(c.commit?.message || '').split(/\r?\n/)[0].trim()).filter(Boolean) }
+        } catch {}
+      }
+      commits = [...new Set(commits.filter(s => s && !/^merge\b/i.test(s) && !/^release:/i.test(s)))]
+      if (commits.length) {
+        notes = `## [${version}] - ${String(target.date || '').slice(0, 10)}\n\n### 变更（由提交记录自动汇总）\n\n` + commits.slice(0, 20).map(s => '- ' + s.replace(/^(feat|fix|docs|chore|refactor|test|perf|style)(\([^)]*\))?:\s*/i, '')).join('\n')
+        source = 'commits'
+      }
+    }
+    if (!notes) {
+      notes = `## [${version}] - ${String(target.date || '').slice(0, 10)}\n\n- 该版本未找到对应的 Release 说明或提交记录，请手动补充更新内容。`
+      source = 'placeholder'
+    }
+    const rel = this.store.list('releases').find(r => r.projectId === projectId && r.version === version)
+    if (rel) await this.store.update('releases', rel.id, d => { d.changelog = notes }, actor, 'version-notes-backfill')
+    else await this.store.create('releases', { id: genId('rel'), projectId, runId: 'run-version-backfill', version, changelog: notes, artifacts: [], releasedAt: target.date && !Number.isNaN(Date.parse(target.date)) ? new Date(target.date).toISOString() : new Date().toISOString() }, actor, 'version-notes-backfill')
+    return { projectId, version, notes, source }
+  }
+
   overview() {
     const projects = this.registry.list()
     const byStage = {}, byType = {}

@@ -127,6 +127,15 @@ export function registerRoutes(ctx, service) {
       sendJson(res, 200, { ok: true, result })
     } catch (e) { sendJson(res, 200, { ok: false, error: { code: e.code || 'ERROR', message: String(e.message || e) } }) }
   })
+  reg('/project-steward/api/versions/notes', async (req, res) => {
+    if (!guard(req, res)) return
+    if (req.method !== 'POST') return sendJson(res, 405, { error: 'method-not-allowed' })
+    try {
+      const b = await body(req)
+      const result = await service.fillVersionNotes({ projectId: b.projectId, version: b.version }, 'user')
+      sendJson(res, 200, { ok: true, result })
+    } catch (e) { sendJson(res, 200, { ok: false, error: { code: e.code || 'ERROR', message: String(e.message || e) } }) }
+  })
   reg('/project-steward/api/scan', async (req, res) => {
     if (!guard(req, res)) return
     const b = await body(req)
