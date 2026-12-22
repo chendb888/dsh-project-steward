@@ -1,10 +1,15 @@
-# 项目管家 · Project Steward
+# Project Steward · 项目管家
 
 ![项目管家封面](https://raw.githubusercontent.com/chendb888/dsh-project-steward/main/docs/images/cover.png)
 
-> 像经营百货商店一样管理你全部**软件项目**的发布、上架与运营。一个 DSH 插件：分区货架看板 + 全自动发布 + 定时运营采集 + 市场竞品情报 + 全项目文档标准。
+> **Project Steward · 项目管家** — a DSH plugin that manages the release, listing and operations of all your software projects like a department store: categorized shelf board, one-click release workflow, version management with cross-version rollback, scheduled analytics collection, competitor intelligence and per-project documentation standards.
 
-> **Project Steward · 项目管家** — a DSH plugin that manages the release, listing and operations of all your software projects like a department store: categorized shelf board, one-click release workflow, version management with cross-version rollback, scheduled analytics collection, competitor intelligence and per-project documentation standards. Both 中文 and English are supported in project names, descriptions and search.
+> 像经营百货商店一样管理你全部**软件项目**的发布、上架与运营。一个 DSH 插件：分区货架看板 + 全自动发布 + 版本管理与回滚 + 定时运营采集 + 市场竞品情报 + 全项目文档标准。
+
+## 0.2.5 更新说明
+
+- 统一项目命名格式为「**English Name · 中文名**」（英文在前、中文在后）：Project Steward · 项目管家、Project Board · 项目白盒看板、Application Blueprint Library · 应用图纸库。
+- 项目管家自身 README 标题、包描述、meta 标题/说明改为英文在前中文在后；看板与图纸库同步改为同一双语格式（各发新版本）。
 
 ## 0.2.4 更新说明
 

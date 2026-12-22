@@ -3,6 +3,16 @@
 本文件记录 `@chendb888/dsh-project-steward`（项目管家）逐版本变更。
 格式参考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [SemVer](https://semver.org/)。
 
+## [0.2.5] - 2026-12-22
+
+### Changed
+- **统一双语命名格式**：所有项目名统一为「English Name · 中文名」（英文在前、中文在后）：
+  - `Project Steward · 项目管家`
+  - `Project Board · 项目白盒看板`
+  - `Application Blueprint Library · 应用图纸库`
+  项目备注同步统一为中英关键词标注。
+- 项目管家 README 标题、包描述、meta 标题/说明改为英文在前中文在后；看板与图纸库的 README 标题与包描述、meta 也同步改为同一双语格式（分别发布新版本 0.6.16 / 0.3.6）。
+
 ## [0.2.4] - 2026-12-22
 
 ### Changed
