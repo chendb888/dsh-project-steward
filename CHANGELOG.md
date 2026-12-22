@@ -3,6 +3,14 @@
 本文件记录 `@chendb888/dsh-project-steward`（项目管家）逐版本变更。
 格式参考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [SemVer](https://semver.org/)。
 
+## [0.2.4] - 2026-12-22
+
+### Changed
+- **版本管理布局改为竖向列表**：仪表盘「版本管理」不再是横向卡片（项目多时会挤压），改为可滚动竖排列表；点任一项目可直接进入它的版本管理页。
+- **项目名全部改为中英文双语**（便于中英文用户搜索）：项目管家 · Project Steward、@chendb888/dsh-project-board · 项目白盒看板、dsh-application-blueprint-library · 应用图纸库；项目说明补充中英文关键词。
+- **顶部搜索框可用**：在商品货架页按中英文项目名 / 说明 / 标签实时过滤项目。
+- 包描述、meta 标题/说明、关键词改为中英双语（npm / DSH 市场检索更容易命中）；README 增加英文介绍。
+
 ## [0.2.3] - 2026-12-22
 
 ### Changed

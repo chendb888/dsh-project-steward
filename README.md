@@ -4,6 +4,14 @@
 
 > 像经营百货商店一样管理你全部**软件项目**的发布、上架与运营。一个 DSH 插件：分区货架看板 + 全自动发布 + 定时运营采集 + 市场竞品情报 + 全项目文档标准。
 
+> **Project Steward · 项目管家** — a DSH plugin that manages the release, listing and operations of all your software projects like a department store: categorized shelf board, one-click release workflow, version management with cross-version rollback, scheduled analytics collection, competitor intelligence and per-project documentation standards. Both 中文 and English are supported in project names, descriptions and search.
+
+## 0.2.4 更新说明
+
+- 版本管理卡片改为竖向列表（可滚动，项目再多也不会横向挤压）；点击任一项目直接进入该项目的版本管理。
+- 项目全部改为**中英文双语名称**（中英文用户都能搜索到）：项目管家 · Project Steward、@chendb888/dsh-project-board · 项目白盒看板、dsh-application-blueprint-library · 应用图纸库；项目说明附中英文关键词。
+- 顶部搜索框可用：在商品货架页按中英文名称 / 说明 / 标签搜索项目（实时过滤）。
+
 ## 0.2.3 更新说明
 
 - 版本说明成为**发布前门禁**：一键部署时 release-notes / README / CHANGELOG 校验不通过会阻断发布（npm/GitHub/市场都不会发）；找不到可生成的说明时需先手写 CHANGELOG/README 或在版本管理编辑说明。
