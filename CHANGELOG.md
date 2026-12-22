@@ -3,6 +3,14 @@
 本文件记录 `@chendb888/dsh-project-steward`（项目管家）逐版本变更。
 格式参考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [SemVer](https://semver.org/)。
 
+## [0.2.3] - 2026-12-22
+
+### Changed
+- **版本说明改为发布前门禁**：一键部署工作流里的 `release-notes`、`readme-exists`、`changelog-nonempty` 三步改为阻塞步骤；`release-notes` 在既没有 CHANGELOG 版本小节、也没有 GitHub Release notes、也没有可汇总的 git / GitHub 提交记录时直接失败（不再写占位、不再生成 CHANGELOG/README），整条工作流阻断，后续 npm / GitHub / 市场发布步骤不会执行。
+- `deployAll` 遇阻塞步骤失败即停止后续步骤，结果标注「发布前门禁未通过」；上次被阻断的同模板工作流在重新发起时自动取消清理，修正说明后可直接重跑。
+- 说明：若能自动从提交记录生成并写入 CHANGELOG/README（发布前已写好）仍视为通过；真正找不到依据时才阻断，需先在版本管理里「✏️ 编辑说明」或手写 CHANGELOG/README。
+- `verify-remote.mjs` 新增发布前门禁检查（共 78 项 ALL PASS）。
+
 ## [0.2.2] - 2026-12-22
 
 ### Added

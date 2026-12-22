@@ -232,7 +232,10 @@ async function ensureReleaseNotes({ project, run, root, io, fetchImpl, token, ru
     const rest = commits.filter(s => !added.includes(clean(s)) && !fixed.includes(clean(s))).map(clean)
     bullets = [...new Set([...added, ...fixed, ...rest])].filter(Boolean).slice(0, 20).map(s => '- ' + s)
   }
-  const body = bullets.length ? bullets.join('\n') : `- 本次发布 ${version}（未检测到可汇总的提交记录，请补充说明）`
+  if (!bullets.length) {
+    return ev(`release-notes：缺少 ${version} 的版本更新说明，且未找到可汇总的 Git/GitHub 提交记录；请先在 CHANGELOG.md / README.md 写好本版本说明（或在版本管理里点「✏️ 编辑说明」）再发布`, { exitCode: 1, command: 'CHANGELOG.md / README.md' })
+  }
+  const body = bullets.join('\n')
   const noteForReadme = `### ${version}（${date}）\n\n${body}\n`
   if (!hasCl) {
     const md = `## [${version}] - ${date}\n\n${body}\n`

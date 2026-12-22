@@ -4,6 +4,7 @@ import { isRemote, parseGitHubRepo, parseNpmSource, sameProjectIdentity } from '
 import { adapters as collectors } from './src/collectors/index.js'
 import { deriveMeta } from './src/collector-sched.js'
 import { discoverCompetitors } from './src/market/discover.js'
+import { executePublish } from './src/publish/index.js'
 import { rmSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -199,6 +200,14 @@ const mirrorRes = await collectors.mirror.fetch([{ id: 'lst-x', pkgName: '@chend
 check('npmmirror 采集走 downloads API', mirrorRes.metrics['lst-x'].downloads === 331)
 const npmZero = await collectors['npm-registry'].fetch([{ id: 'lst-n', pkgName: 'x-zero-pkg' }], null, { npmRetryDelayMs: 1, fetch: async (url) => ({ json: async () => String(url).includes('downloads/range') ? ({ downloads: [{ day: '2026-12-19', downloads: 0 }] }) : ({ downloads: 0, end: '2026-12-19' }) }) })
 check('npm 统计滚动期返回 0 时不覆盖为 0（跳过写入）', npmZero.metrics['lst-n'] && Object.keys(npmZero.metrics['lst-n']).length === 0, JSON.stringify(npmZero.metrics['lst-n']))
+{
+  const emptyDir = join(tmpdir(), `steward-empty-notes-${Date.now()}`)
+  mkdirSync(emptyDir, { recursive: true })
+  writeFileSync(join(emptyDir, 'package.json'), JSON.stringify({ name: 'x-no-notes', version: '9.9.9' }))
+  const evNoNotes = await executePublish('release-notes', { project: { name: 'x-no-notes', rootPath: emptyDir, type: 'dsh-plugin' }, run: { version: '9.9.9' }, dryRun: false, io: { runCmd: () => ({ code: 1, out: '' }), fetch: async () => ({ ok: false, status: 404, json: async () => ({}), text: async () => '' }) } })
+  check('版本说明缺失且无可汇总提交时发布前门禁失败', evNoNotes.exitCode === 1 && !existsSync(join(emptyDir, 'CHANGELOG.md')) && !existsSync(join(emptyDir, 'README.md')), evNoNotes.summary)
+  rmSync(emptyDir, { recursive: true, force: true })
+}
 const marketRes = await collectors['plugin-market'].fetch([{ id: 'lst-m', pkgName: '@chendb888/dsh-project-steward' }], null, { fetch: async () => ({ json: async () => ({ plugins: [{ name: 'dsh-project-steward', npm: '@chendb888/dsh-project-steward', downloads: 1247, stars: 0 }] }) }) })
 check('DSH市场采集：官方市场下载计入 downloads', marketRes.metrics['lst-m'].downloads === 1247 && marketRes.metrics['lst-m'].marketDownloads === 1247)
 const fbRes = await collectors['plugin-market'].fetch([{ id: 'lst-f', pkgName: 'x-fallback-pkg' }], null, { fetch: async (url) => ({ json: async () => String(url).includes('awesome-dsh-plugin.com') ? ({ plugins: [{ name: 'x-fallback-pkg', npm: null, downloads: null }] }) : ({ downloads: 4321 }) }) })

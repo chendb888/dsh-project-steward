@@ -111,9 +111,9 @@ export class StewardService {
   async _ensureDeployWorkflowTemplate(appliesTo) {
     const s = (name, kind, extra = {}) => ({ name, kind, blocking: false, waivable: true, ...extra })
     const steps = [
-      s('release-notes', 'auto-publish', { publishAction: 'release-notes' }),
-      s('readme-exists', 'auto-check', { checker: 'readme-exists' }),
-      s('changelog-nonempty', 'auto-check', { checker: 'changelog-nonempty' }),
+      s('release-notes', 'auto-publish', { publishAction: 'release-notes', blocking: true }),
+      s('readme-exists', 'auto-check', { checker: 'readme-exists', blocking: true }),
+      s('changelog-nonempty', 'auto-check', { checker: 'changelog-nonempty', blocking: true }),
       s('npm-publish', 'auto-publish', { publishAction: 'npm-publish' }),
       s('mirror-verify', 'auto-publish', { publishAction: 'mirror-verify' }),
       s('github-push', 'auto-publish', { publishAction: 'github-push' }),
@@ -165,6 +165,12 @@ export class StewardService {
         out.version = ver || null
         if (!ver) { out.error = '无法确定版本（无 release / 无 package.json）'; results.push(out); continue }
         const tplId = await this._ensureDeployWorkflowTemplate(project.type)
+        // 上次一键部署被阻断（如版本说明未就绪）时自动清理，允许修正后重新发起
+        for (const old of this.pipeline.listRuns(project.id)) {
+          if ((old.status === 'blocked' || old.status === 'running') && old.templateId === tplId) {
+            try { await this.pipeline.cancelRun(old.id, '一键部署重新发起（清理上次未完成的一键部署工作流）', actor) } catch {}
+          }
+        }
         const run = await this.pipeline.startRun({ projectId: project.id, version: ver, templateId: tplId, allowRegression: true, reason: '一键部署全市场：同步当前版本到全部渠道', dryRun: dry }, actor)
         out.runId = run.id
         for (const step of run.steps) {
@@ -173,6 +179,11 @@ export class StewardService {
             const warn = st.status === 'failed' && (step._def?.blocking === false)
             out.steps.push({ name: st.name, status: st.status, summary: st.evidence?.summary || '', warning: warn })
             if (warn) out.warnings.push(`${st.name}：${st.evidence?.summary || '未通过'}`)
+            if (st.status === 'failed' && step._def?.blocking !== false) {
+              // 发布前门禁（版本说明 / README / CHANGELOG）未通过：阻断发布，后续步骤不执行
+              out.error = `发布前门禁未通过（${st.name}）：${st.evidence?.summary || '未通过'}`
+              break
+            }
           } catch (e) {
             out.steps.push({ name: step.name, status: 'error', error: String(e.message || e) })
             out.warnings.push(`${step.name}：${String(e.message || e)}`)
