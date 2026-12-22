@@ -628,6 +628,7 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState(false)
       const [msg, setMsg] = useState('')
       const [pending, setPending] = useState(null)
+      const [editing, setEditing] = useState(null)
       const load = async (projectId, lim) => {
         if (!projectId) { setInfo(null); return }
         try {
@@ -678,9 +679,23 @@ window.__ModuleLoader__.load({
               (!v.inLedger && v.inNpm) ? h('span', { style: { ...T.badge, background: layer2, color: sub } }, 'npm 已发布') : null,
               !v.notes ? h('span', { style: { ...T.badge, background: 'rgba(245,166,35,.15)', color: C.reviewing } }, '⚠ 无版本说明') : null,
               !v.notes ? h('span', { style: { ...T.btnGhost, marginLeft: 'auto', padding: '4px 10px', cursor: 'pointer' }, onClick: () => fill(v.version) }, '✨ 自动补全说明') : null,
-              v.isCurrent ? null : h('span', { style: { ...T.btnGhost, ...(v.notes ? { marginLeft: 'auto' } : {}), padding: '4px 12px', cursor: 'pointer' }, onClick: () => setPending(v.version) }, '↩ 回滚到此版本')),
+              h('span', { style: { ...T.btnGhost, ...(v.notes ? { marginLeft: 'auto' } : {}), padding: '4px 10px', cursor: 'pointer' }, onClick: () => setEditing({ version: v.version, notes: v.notes || '' }) }, '✏️ 编辑说明'),
+              v.isCurrent ? null : h('span', { style: { ...T.btnGhost, padding: '4px 12px', cursor: 'pointer' }, onClick: () => setPending(v.version) }, '↩ 回滚到此版本')),
             v.notes ? h('div', { style: { fontSize: '11px', color: sub, whiteSpace: 'pre-wrap', lineHeight: 1.65, marginTop: '6px', maxHeight: '150px', overflowY: 'auto' } }, v.notes) : h('div', { style: { fontSize: '11px', color: sub, marginTop: '6px' } }, '⚠ 无版本说明（发布时未写）—— 可点「✨ 自动补全说明」从 GitHub Release / 提交记录生成；回滚前请谨慎确认。')))),
-        pending ? h(ConfirmDialog, { title: '回滚到 v' + pending, detail: '把各渠道 latest 切回 v' + pending + '（npm dist-tag latest / GitHub Latest Release；DSH市场跟随 npm）。不会删除任何已发布版本。' + ((info && info.versions.find(v => v.version === pending && !v.notes)) ? ' ⚠ 该版本没有版本说明，回滚前请确认内容。' : ''), requireReason: true, onCancel: () => setPending(null), onConfirm: reason => doRollback(pending, reason) }) : null)
+        pending ? h(ConfirmDialog, { title: '回滚到 v' + pending, detail: '把各渠道 latest 切回 v' + pending + '（npm dist-tag latest / GitHub Latest Release；DSH市场跟随 npm）。不会删除任何已发布版本。' + ((info && info.versions.find(v => v.version === pending && !v.notes)) ? ' ⚠ 该版本没有版本说明，回滚前请确认内容。' : ''), requireReason: true, onCancel: () => setPending(null), onConfirm: reason => doRollback(pending, reason) }) : null,
+        editing ? h('div', { style: { ...T.overlay, zIndex: 1100 }, onClick: () => setEditing(null) }, h('div', { style: { ...T.modal, width: '560px' }, onClick: e => e.stopPropagation() },
+          h('div', { style: { fontWeight: 700, fontSize: '15px', marginBottom: '8px' } }, '✏️ 编辑 v' + editing.version + ' 版本说明'),
+          h('textarea', { style: { width: '100%', boxSizing: 'border-box', minHeight: '200px', background: layer, color: text, border: '1px solid ' + border, borderRadius: '8px', padding: '8px 10px', fontSize: '12px', fontFamily: 'inherit' }, value: editing.notes, onChange: e => setEditing({ ...editing, notes: e.target.value }) }),
+          h('div', { style: { display: 'flex', gap: '8px', justifyContent: 'flex-end', marginTop: '10px' } },
+            h('span', { style: T.btnGhost, onClick: () => setEditing(null) }, '取消'),
+            h('span', { style: { ...T.btn, opacity: editing.notes.trim() ? 1 : 0.5 }, onClick: async () => {
+              if (!editing.notes.trim()) return
+              try {
+                const j = await post('/project-steward/api/versions/notes', { projectId: pid, version: editing.version, notes: editing.notes })
+                if (j.ok) { setEditing(null); await load(pid, limit); if (reload) await reload() }
+                else setMsg('保存失败：' + (j.error?.message || '未知错误'))
+              } catch (e) { setMsg('保存失败：' + String(e)) }
+            } }, '保存')))) : null)
     }
 
     // ---- 主页面 ----

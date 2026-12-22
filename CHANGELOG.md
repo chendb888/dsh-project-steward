@@ -3,6 +3,13 @@
 本文件记录 `@chendb888/dsh-project-steward`（项目管家）逐版本变更。
 格式参考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [SemVer](https://semver.org/)。
 
+## [0.2.2] - 2026-12-22
+
+### Added
+- **版本说明手动编辑**：版本管理页每个版本新增「✏️ 编辑说明」按钮，弹窗内多行编辑该版本说明并保存；写入台账 `release.changelog`（无 release 记录则补建，发布时间取 npm 发布时间）。
+- `POST /project-steward/api/versions/notes`：带 `notes` 字段为手动保存（`setVersionNotes`），不带则自动补全（`fillVersionNotes`）；新增工具 `steward_set_version_notes`。
+- 版本管理定向测试新增手动编辑检查（ALL PASS）。
+
 ## [0.2.1] - 2026-12-22
 
 ### Added

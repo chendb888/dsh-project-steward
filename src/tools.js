@@ -70,6 +70,12 @@ export function buildTools(service) {
       execute: async args => guard(inputs.versionNotes, args, d => service.fillVersionNotes(d, 'agent')),
     },
     {
+      name: 'steward_set_version_notes',
+      description: '手动编辑某个版本的更新说明（写入台账 release.changelog；无 release 记录则补建）。',
+      parameters: { type: 'object', properties: { projectId: { type: 'string' }, version: { type: 'string' }, notes: { type: 'string' } }, required: ['projectId', 'version', 'notes'], additionalProperties: false },
+      execute: async args => guard(inputs.versionNotesEdit, args, d => service.setVersionNotes(d, 'agent')),
+    },
+    {
       name: 'steward_overview',
       description: '全店概览：项目计数/阶段分布/异常聚合/最近活动。只读。',
       parameters: { type: 'object', properties: {}, additionalProperties: false },

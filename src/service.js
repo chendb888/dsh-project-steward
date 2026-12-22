@@ -333,6 +333,22 @@ export class StewardService {
     return { projectId, version, notes, source }
   }
 
+  // 手动编辑某个版本的更新说明（写入台账 release.changelog；无 release 记录则补建）
+  async setVersionNotes({ projectId, version, notes } = {}, actor = 'user') {
+    const project = this.getProject(projectId)
+    if (!project) throw storeError('NOT_FOUND', `项目 ${projectId} 不存在`)
+    if (!version) throw storeError('INVALID_INPUT', '需要版本 version')
+    const text = String(notes || '').trim()
+    if (!text) throw storeError('INVALID_INPUT', '版本说明不能为空')
+    const info = await this.listVersions(projectId, { limit: 0 })
+    const target = info.versions.find(v => v.version === version)
+    if (!target) throw storeError('NOT_FOUND', `版本 ${version} 不存在`)
+    const rel = this.store.list('releases').find(r => r.projectId === projectId && r.version === version)
+    if (rel) await this.store.update('releases', rel.id, d => { d.changelog = text }, actor, 'version-notes-edit')
+    else await this.store.create('releases', { id: genId('rel'), projectId, runId: 'run-version-notes', version, changelog: text, artifacts: [], releasedAt: target.date && !Number.isNaN(Date.parse(target.date)) ? new Date(target.date).toISOString() : new Date().toISOString() }, actor, 'version-notes-edit')
+    return { projectId, version, notes: text, source: 'manual' }
+  }
+
   overview() {
     const projects = this.registry.list()
     const byStage = {}, byType = {}

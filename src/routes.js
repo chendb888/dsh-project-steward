@@ -132,7 +132,9 @@ export function registerRoutes(ctx, service) {
     if (req.method !== 'POST') return sendJson(res, 405, { error: 'method-not-allowed' })
     try {
       const b = await body(req)
-      const result = await service.fillVersionNotes({ projectId: b.projectId, version: b.version }, 'user')
+      const result = typeof b.notes === 'string'
+        ? await service.setVersionNotes({ projectId: b.projectId, version: b.version, notes: b.notes }, 'user')
+        : await service.fillVersionNotes({ projectId: b.projectId, version: b.version }, 'user')
       sendJson(res, 200, { ok: true, result })
     } catch (e) { sendJson(res, 200, { ok: false, error: { code: e.code || 'ERROR', message: String(e.message || e) } }) }
   })
