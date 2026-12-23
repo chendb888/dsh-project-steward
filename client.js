@@ -713,11 +713,11 @@ window.__ModuleLoader__.load({
       const load = async (id) => {
         if (!id) { setProj(null); setCard(''); setVersion(''); return }
         try {
-          const j = await api('/project-steward/api/project?id=' + encodeURIComponent(id))
-          if (j.project) {
-            setProj(j.project); setCard(j.project.aiCard || '')
-            setVersion(j.project.aiCardVersion || j.project.currentVersion || (j.project.lastRelease && j.project.lastRelease.version) || '')
-          }
+          const j = await api('/project-steward/api/ai-card?projectId=' + encodeURIComponent(id))
+          const r = (j && j.result) || {}
+          setProj({ name: r.name, version: r.version, source: r.source, includesCurrentVersion: r.includesCurrentVersion, ready: r.ready })
+          setCard(r.card || '')
+          setVersion(r.version || '')
         } catch {}
       }
       useEffect(() => { if (!pid && list.length) setPid(list[0].id) }, [list])
@@ -726,36 +726,41 @@ window.__ModuleLoader__.load({
         setBusy(true); setMsg('')
         try {
           const j = await post('/project-steward/api/ai-card/template', { projectId: pid })
-          if (j.ok) { setCard(j.result.card); setVersion(j.result.version); setMsg('已按 README 生成模板（请补全「如何使用」的入口说明后再保存）') }
+          if (j.ok) { setCard(j.result.card); setMsg('已按 README 生成「AI 卡片」章节模板（请补全「如何使用」的入口说明，然后写入项目 README）') }
           else setMsg('生成失败：' + (j.error?.message || ''))
         } catch (e) { setMsg('生成失败：' + String(e)) } finally { setBusy(false) }
       }
+      const copy = async () => {
+        try { await navigator.clipboard.writeText(card); setMsg('已复制到剪贴板，请粘贴到项目 README 的「## AI 卡片（AI Usage Card）」章节') } catch { setMsg('复制失败，请手动选择文本复制') }
+      }
       const save = async () => {
-        if (!card.trim()) { setMsg('AI 卡片内容不能为空'); return }
+        if (!card.trim()) { setMsg('内容不能为空'); return }
         setBusy(true); setMsg('')
         try {
           const j = await post('/project-steward/api/ai-card', { projectId: pid, card, version })
-          if (j.ok) { setMsg('已保存（适用版本 v' + (j.result.aiCardVersion || '—') + '）'); await load(pid); if (reload) await reload() }
+          if (j.ok) { setMsg('已保存台账副本（AI 读取仍优先 README 里的 AI 卡片；发布前门禁检查 README）'); await load(pid); if (reload) await reload() }
           else setMsg('保存失败：' + (j.error?.message || ''))
         } catch (e) { setMsg('保存失败：' + String(e)) } finally { setBusy(false) }
       }
-      const status = proj ? (proj.aiCard && proj.aiCard.trim()
-        ? (proj.aiCardVersion === version ? '已就绪（v' + proj.aiCardVersion + '）' : '已填写，但适用版本 ' + (proj.aiCardVersion || '未标记') + ' 与当前填写版本不一致')
-        : '缺失（发布前门禁会阻断发布）') : ''
+      const status = proj
+        ? (proj.source === 'readme'
+            ? ('README 已有 AI 卡片' + (proj.includesCurrentVersion ? '（含当前版本 v' + proj.version + '）' : '（未包含当前版本 v' + proj.version + '，发布前需更新）'))
+            : (proj.source === 'ledger' ? 'README 缺少 AI 卡片（仅台账有副本）——发布前门禁会阻断' : 'README 缺少 AI 卡片——发布前门禁会阻断'))
+        : ''
       return h('div', { style: T.panel },
-        h('div', { style: T.panelTitle }, '🧠 AI 卡片（功能说明）', h('span', { style: { fontSize: '11px', color: sub, marginLeft: 'auto' } }, '给 AI 看的「怎么用」卡片 · 相当于项目 /help')),
-        h('div', { style: { fontSize: '11px', color: sub, marginBottom: '10px' } }, '每个上架项目必须有一张 AI 卡片：说明功能有哪些、怎么用、不会用时怎么办。发布前门禁会检查卡片存在且适用版本 = 本次发布版本；用户说「不会用」时 AI（工具 steward_ai_card）会读取本卡片来教用户。'),
+        h('div', { style: T.panelTitle }, '🧠 AI 卡片（功能说明）', h('span', { style: { fontSize: '11px', color: sub, marginLeft: 'auto' } }, '属于项目介绍：写在 README 里 · 供 AI 读取教用户使用（类似 /help）')),
+        h('div', { style: { fontSize: '11px', color: sub, marginBottom: '10px' } }, '每个上架项目的介绍（README）必须包含「## AI 卡片（AI Usage Card）」章节：列出全部功能、每个功能如何使用、不会用时怎么办，并写上当前版本号。发布前门禁 ai-card 会检查 README；用户说「不会用」时 AI（工具 steward_ai_card）会读取该卡片来教学。'),
         h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', marginBottom: '10px' } },
           h('select', { style: { ...T.select, minWidth: '220px' }, value: pid, onChange: e => setPid(e.target.value) }, list.map(p => h('option', { key: p.id, value: p.id }, p.name))),
-          h('span', { style: { fontSize: '12px', color: sub } }, '适用版本：'),
-          h('input', { style: { ...T.input, width: '110px' }, value: version, onChange: e => setVersion(e.target.value), placeholder: '如 0.2.6' }),
-          h('span', { style: { ...T.badge, background: proj && proj.aiCard ? 'rgba(34,160,107,.15)' : 'rgba(229,72,77,.12)', color: proj && proj.aiCard ? C.listed : C.rejected } }, proj && proj.aiCard ? '已填写' : '未填写'),
-          h('span', { style: { ...T.btnGhost, marginLeft: 'auto' }, onClick: busy ? undefined : gen }, '✨ 自动生成模板')),
-        msg ? h('div', { style: { fontSize: '12px', color: sub, marginBottom: '8px' } }, msg) : null,
-        h('textarea', { style: { width: '100%', boxSizing: 'border-box', minHeight: '360px', background: bg, color: text, border: '1px solid ' + border, borderRadius: '8px', padding: '10px 12px', fontSize: '12px', fontFamily: 'ui-monospace,Consolas,monospace', lineHeight: 1.6 }, value: card, onChange: e => setCard(e.target.value), placeholder: '点上方「✨ 自动生成模板」按 README 生成，或手动填写 AI 卡片（Markdown）…' }),
+          h('span', { style: { ...T.badge, background: proj && proj.source === 'readme' && proj.includesCurrentVersion ? 'rgba(34,160,107,.15)' : 'rgba(245,166,35,.15)', color: proj && proj.source === 'readme' && proj.includesCurrentVersion ? C.listed : C.reviewing } }, proj && proj.source === 'readme' && proj.includesCurrentVersion ? '已就绪' : '待完善'),
+          h('span', { style: { ...T.btnGhost, marginLeft: 'auto' }, onClick: busy ? undefined : gen }, '✨ 生成模板')),
+        msg ? h('div', { style: { fontSize: '12px', color: sub, marginBottom: '8px', whiteSpace: 'pre-wrap' } }, msg) : null,
+        h('div', { style: { fontSize: '11px', color: sub, marginBottom: '6px' } }, status),
+        h('textarea', { style: { width: '100%', boxSizing: 'border-box', minHeight: '340px', background: bg, color: text, border: '1px solid ' + border, borderRadius: '8px', padding: '10px 12px', fontSize: '12px', fontFamily: 'ui-monospace,Consolas,monospace', lineHeight: 1.6 }, value: card, onChange: e => setCard(e.target.value), placeholder: '这里显示 README 里的 AI 卡片；点「✨ 生成模板」可按 README 功能与使用章节生成一段，再写入项目 README。' }),
         h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', marginTop: '10px' } },
-          h('span', { style: { fontSize: '11px', color: sub } }, status || ''),
-          h('span', { style: { ...T.btn, marginLeft: 'auto', opacity: busy ? 0.6 : 1 }, onClick: busy ? undefined : save }, busy ? '保存中…' : '💾 保存 AI 卡片')))
+          h('span', { style: { fontSize: '11px', color: sub } }, '步骤：生成/编辑 → 写入项目 README（含当前版本号）→ 保存 → 发布'),
+          h('span', { style: { ...T.btnGhost, marginLeft: 'auto' }, onClick: copy }, '📋 复制'),
+          h('span', { style: { ...T.btn, opacity: busy ? 0.6 : 1 }, onClick: busy ? undefined : save }, busy ? '保存中…' : '💾 保存台账副本')))
     }
 
     // ---- 主页面 ----
