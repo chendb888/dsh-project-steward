@@ -160,11 +160,19 @@ export const adapters = {
         // DSH 市场：按用户要求作为独立渠道统计 —— 官方市场的统计快照写入 downloads 并计入下载合计
         const dayMs = (d, withTime) => { try { return d ? (withTime ? Date.parse(d) : Date.parse(String(d).slice(0, 10) + 'T00:00:00Z')) || 0 : 0 } catch { return 0 } }
         const md = e?.downloads || 0
+        // 昨日：官方市场 downloads = npm + npmmirror 的 30 天合计（downloadsNpm / downloadsNpmmirror 与两渠道 last-month 一致），
+        // 所以市场渠道昨日增量 = npm 昨日 + npmmirror 昨日（同口径）
+        let yNpm = 0, yMirror = 0
+        try { const r = await f(`https://api.npmjs.org/downloads/point/last-day/${encodeURIComponent(pkg)}`); const j = await r.json(); yNpm = Number(j?.downloads) || 0 } catch {}
+        try { const r = await f(`https://registry.npmmirror.com/downloads/point/last-day/${encodeURIComponent(pkg)}`); const j = await r.json(); yMirror = Number(j?.downloads) || 0 } catch {}
         metrics[l.id] = {
           downloads: md, stars: e?.stars || 0,
           marketDownloads: md,
           marketDownloadsNpm: e?.downloadsNpm || 0,
           marketDownloadsNpmmirror: e?.downloadsNpmmirror || 0,
+          downloadsYesterday: yNpm + yMirror,
+          marketYesterdayNpm: yNpm,
+          marketYesterdayNpmmirror: yMirror,
           marketCheckedAtMs: dayMs(e?.downloadsCheckedAt, true),
           marketSinceMs: dayMs(e?.downloadsStart, false),
           marketUntilMs: dayMs(e?.downloadsEnd, false),
@@ -194,7 +202,17 @@ export const adapters = {
           // npmmirror 下载量必须走 downloads API；registry 包元数据里没有 downloads 字段
           const r = await f(`https://registry.npmmirror.com/downloads/point/last-month/${encodeURIComponent(pkg)}`)
           const j = await r.json()
-          metrics[l.id] = { downloads: j.downloads || 0 }
+          // 昨日下载：npmmirror 同样提供 last-day 接口（与 npm 同口径，约 1 天延迟）
+          let downloadsYesterday = 0, downloadsLastDayMs = 0
+          try {
+            const r2 = await f(`https://registry.npmmirror.com/downloads/point/last-day/${encodeURIComponent(pkg)}`)
+            const j2 = await r2.json()
+            if (Number.isFinite(j2?.downloads)) {
+              downloadsYesterday = j2.downloads
+              if (j2.end) downloadsLastDayMs = Date.parse(j2.end + 'T00:00:00Z') || 0
+            }
+          } catch {}
+          metrics[l.id] = { downloads: j.downloads || 0, downloadsYesterday, downloadsLastDayMs }
         } catch { metrics[l.id] = {} }
       }
       return { metrics, comments: [], payments: [] }

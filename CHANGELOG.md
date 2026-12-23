@@ -3,6 +3,16 @@
 本文件记录 `@chendb888/dsh-project-steward`（项目管家）逐版本变更。
 格式参考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [SemVer](https://semver.org/)。
 
+## [0.2.9] - 2026-12-23
+
+### Fixed
+- **各渠道「昨日」统计补全**（原来只有 npm 有昨日数据）：
+  - **npmmirror**：采集新增 `last-day` 接口，写入 `downloadsYesterday` / `downloadsLastDayMs`（与 npm 同口径，约 1 天延迟）。
+  - **DSH市场**：官方市场 `downloads` = npm + npmmirror 的 30 天合计（`downloadsNpm` / `downloadsNpmmirror` 与两渠道 `last-month` 一致），因此市场渠道昨日 = npm 昨日 + npmmirror 昨日；新增 `downloadsYesterday`、`marketYesterdayNpm`、`marketYesterdayNpmmirror`。
+  - **GitHub**：保留 `viewsYesterday` / `clonesYesterday`（traffic API），明细表「昨日」列显示「浏览昨日 / 克隆昨日」。
+- 前端「销售统计」渠道明细表：「昨日」列现在覆盖 npm / npmmirror / DSH市场；DSH市场下载单元格 hover 显示官方统计窗口与 npm + npmmirror 拆分；图例说明各渠道昨日口径。
+- 回归测试新增「npmmirror 下载+昨日」「DSH市场昨日 = npm昨日+npmmirror昨日」检查（共 83 项 ALL PASS）。
+
 ## [0.2.8] - 2026-12-23
 
 ### Changed

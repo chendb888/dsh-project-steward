@@ -12,7 +12,7 @@
 
 - 项目：Project Steward · 项目管家
 - 包名：@chendb888/dsh-project-steward
-- 适用版本：v0.2.8
+- 适用版本：v0.2.9
 - 源码：https://github.com/chendb888/dsh-project-steward
 
 ### 功能清单（全部功能）
@@ -48,6 +48,10 @@
 
 - AI 卡片融入版本管理：不再有单独的「AI 卡片」页面，版本管理页顶部直接展示 AI 卡片与就绪状态，可「检查 / 展开全部」查看。
 - AI 卡片由发布工作流自动生成/更新（AI 完成），用户只需要看到和检查；缺失或未含当前版本时发布会自动补上 AI 卡片。
+
+## 0.2.9 更新说明
+
+- 所有渠道「昨日」统计补全：npm、npmmirror、DSH市场均有昨日下载；GitHub 显示昨日浏览/克隆。npmmirror 使用 last-day 接口；DSH市场昨日 = npm 昨日 + npmmirror 昨日（官方市场同口径）。
 
 ## 0.2.5 更新说明
 

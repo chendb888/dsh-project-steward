@@ -204,7 +204,7 @@ check('npm 统计滚动期返回 0 时不覆盖为 0（跳过写入）', npmZero
   const emptyDir = join(tmpdir(), `steward-empty-notes-${Date.now()}`)
   mkdirSync(emptyDir, { recursive: true })
   writeFileSync(join(emptyDir, 'package.json'), JSON.stringify({ name: 'x-no-notes', version: '9.9.9' }))
-  const evNoNotes = await executePublish('release-notes', { project: { name: 'x-no-notes', rootPath: emptyDir, type: 'dsh-plugin' }, run: { version: '9.9.9' }, dryRun: false, io: { runCmd: () => ({ code: 1, out: '' }), fetch: async () => ({ ok: false, status: 404, json: async () => ({}), text: async () => '' }) } })
+const evNoNotes = await executePublish('release-notes', { project: { name: 'x-no-notes', rootPath: emptyDir, type: 'dsh-plugin' }, run: { version: '9.9.9' }, dryRun: false, io: { runCmd: () => ({ code: 1, out: '' }), fetch: async () => ({ ok: false, status: 404, json: async () => ({}), text: async () => '' }) } })
   check('版本说明缺失且无可汇总提交时发布前门禁失败', evNoNotes.exitCode === 1 && !existsSync(join(emptyDir, 'CHANGELOG.md')) && !existsSync(join(emptyDir, 'README.md')), evNoNotes.summary)
   rmSync(emptyDir, { recursive: true, force: true })
 }
@@ -224,6 +224,15 @@ check('DSH市场索引抓取失败时跳过写入（不用 0 覆盖已有数据�
   check('发布前自动生成 AI 卡片（写入 README，含功能/使用/版本）', evAi.exitCode === 0 && rd.includes('AI 卡片') && rd.includes('1.0.0') && rd.includes('功能清单') && rd.includes('如何使用'), evAi.summary)
   rmSync(aiDir, { recursive: true, force: true })
 }
+const mirrorYRes = await collectors['mirror'].fetch([{ id: 'lst-mir', pkgName: 'x-mirror-pkg' }], null, { fetch: async (url) => ({ json: async () => String(url).includes('last-month') ? ({ downloads: 631, start: '2026-11-23', end: '2026-12-22' }) : ({ downloads: 15, start: '2026-12-22', end: '2026-12-22' }) }) })
+check('npmmirror 采集：下载 + 昨日（last-day）', mirrorYRes.metrics['lst-mir'].downloads === 631 && mirrorYRes.metrics['lst-mir'].downloadsYesterday === 15)
+const marketYRes = await collectors['plugin-market'].fetch([{ id: 'lst-my', pkgName: '@chendb888/dsh-project-steward' }], null, { fetch: async (url) => {
+  const u = String(url)
+  if (u.includes('awesome-dsh-plugin.com')) return { json: async () => ({ plugins: [{ name: 'dsh-project-steward', npm: '@chendb888/dsh-project-steward', downloads: 6171, downloadsNpm: 5540, downloadsNpmmirror: 631, downloadsStart: '2026-11-23', downloadsEnd: '2026-12-22', downloadsCheckedAt: '2026-12-23' }] }) }
+  if (u.includes('api.npmjs.org')) return { json: async () => ({ downloads: 116 }) }
+  return { json: async () => ({ downloads: 15 }) }
+} })
+check('DSH市场 昨日 = npm 昨日 + npmmirror 昨日（同官方合计口径）', marketYRes.metrics['lst-my'].downloads === 6171 && marketYRes.metrics['lst-my'].downloadsYesterday === 131 && marketYRes.metrics['lst-my'].marketYesterdayNpm === 116 && marketYRes.metrics['lst-my'].marketYesterdayNpmmirror === 15)
 
 // 11. 一键部署全市场（deployAll）：本地项目 + 注入 IO，不上外网/不真发布
 const workD = join(tmpdir(), `steward-deploy-${Date.now()}`)
@@ -291,3 +300,4 @@ rmSync(work, { recursive: true, force: true })
 rmSync(workD, { recursive: true, force: true })
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAIL`)
 process.exit(fails === 0 ? 0 : 1)
+
