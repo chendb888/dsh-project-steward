@@ -76,6 +76,18 @@ export function buildTools(service) {
       execute: async args => guard(inputs.versionNotesEdit, args, d => service.setVersionNotes(d, 'agent')),
     },
     {
+      name: 'steward_ai_card',
+      description: '读取项目的 AI 卡片（功能说明 / 用法卡片，相当于 /help）。用户问某个项目「怎么用 / 不会用 / 有哪些功能」时，先调用本工具读取卡片，再按卡片教用户操作。只读。',
+      parameters: { type: 'object', properties: { projectId: { type: 'string' } }, required: ['projectId'], additionalProperties: false },
+      execute: async args => guard(inputs.aiCardGet, args, d => service.getAiCard(d)),
+    },
+    {
+      name: 'steward_set_ai_card',
+      description: '保存项目的 AI 卡片（功能说明）；发布新版本前必须更新卡片并把 version 设为该版本（发布前门禁 ai-card 会检查）。',
+      parameters: { type: 'object', properties: { projectId: { type: 'string' }, card: { type: 'string' }, version: { type: 'string' } }, required: ['projectId', 'card'], additionalProperties: false },
+      execute: async args => guard(inputs.aiCardSet, args, d => service.saveAiCard(d, 'agent')),
+    },
+    {
       name: 'steward_overview',
       description: '全店概览：项目计数/阶段分布/异常聚合/最近活动。只读。',
       parameters: { type: 'object', properties: {}, additionalProperties: false },

@@ -76,7 +76,7 @@ const pkgSnap = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const ver = pkgSnap.version
 check('快照版本可读', /^\d+\.\d+\.\d+$/.test(ver), ver)
 const run = await svc.pipeline.startRun({ projectId: p2.id, version: ver, allowRegression: true, reason: 'verify' }, 'verify')
-check('run 启动', run.status === 'running' && run.steps.length === 11)
+check('run 启动', run.status === 'running' && run.steps.length === 12)
 const expectSkip = new Set(['git-clean', 'build', 'test'])
 const expectDryPublish = ['npm-publish', 'mirror-verify', 'github-push', 'market-pr']
 for (const st of run.steps) {
@@ -86,7 +86,7 @@ let r = svc.pipeline.getRun(run.id)
 let byName = Object.fromEntries(r.steps.map(s => [s.name, s]))
 for (const n of expectSkip) check(`远程跳过 ${n}`, byName[n]?.status === 'skipped', byName[n]?.status)
 for (const n of expectDryPublish) check(`dry-run 执行 ${n}`, byName[n]?.status === 'passed' && byName[n]?.evidence?.dryRun === true, `${byName[n]?.status}: ${(byName[n]?.evidence?.summary || '').slice(0, 60)}`)
-for (const n of ['version-consistency', 'changelog-nonempty', 'readme-exists', 'secrets-check']) {
+for (const n of ['version-consistency', 'changelog-nonempty', 'readme-exists', 'ai-card', 'secrets-check']) {
   check(`执行 ${n}`, ['passed', 'failed'].includes(byName[n]?.status), `${byName[n]?.status}: ${(byName[n]?.evidence?.summary || '').slice(0, 80)}`)
 }
 const readmeSnap = readFileSync(join(root, 'README.md'), 'utf8')
@@ -218,6 +218,7 @@ const workD = join(tmpdir(), `steward-deploy-${Date.now()}`)
 mkdirSync(workD, { recursive: true })
 writeFileSync(join(workD, 'package.json'), JSON.stringify({ name: 'x-deploy-test', version: '1.0.0', dsh: { bundle: { patch: './cordis.patch.yml' } } }, null, 2))
 writeFileSync(join(workD, 'CHANGELOG.md'), '# Changelog\n\n## [1.0.0]\n\n### Added\n\n- init\n')
+writeFileSync(join(workD, 'README.md'), '# x-deploy-test\n\n## 功能特性\n\n- **测试功能**：用于验证部署流程。\n\n## 使用\n\n安装后直接使用。\n\n## AI 卡片（AI Usage Card） · x-deploy-test\n\n适用版本：v1.0.0\n\n### 功能清单（全部功能）\n\n- 功能：测试部署流程，验证一键部署工作流全渠道上架。\n\n### 如何使用\n\n- 使用：安装后按 README 操作，用户说「测试」时 AI 执行部署流程并逐步引导。\n- 不会用怎么办：先读本卡片，按功能清单与使用步骤说明。\n')
 const dataDir4 = join(tmpdir(), `steward-verify-deploy-${Date.now()}`)
 const callsD = []
 const fetchD = async (url) => {

@@ -138,6 +138,24 @@ export function registerRoutes(ctx, service) {
       sendJson(res, 200, { ok: true, result })
     } catch (e) { sendJson(res, 200, { ok: false, error: { code: e.code || 'ERROR', message: String(e.message || e) } }) }
   })
+  reg('/project-steward/api/ai-card/template', async (req, res) => {
+    if (!guard(req, res)) return
+    if (req.method !== 'POST') return sendJson(res, 405, { error: 'method-not-allowed' })
+    try { const b = await body(req); const result = await service.aiCardTemplate({ projectId: b.projectId }); sendJson(res, 200, { ok: true, result }) }
+    catch (e) { sendJson(res, 200, { ok: false, error: { code: e.code || 'ERROR', message: String(e.message || e) } }) }
+  })
+  reg('/project-steward/api/ai-card', async (req, res) => {
+    if (!guard(req, res)) return
+    if (req.method === 'GET') {
+      const q = query(req)
+      try { sendJson(res, 200, { ok: true, result: await service.getAiCard({ projectId: q.get('projectId') || '' }) }) }
+      catch (e) { sendJson(res, 200, { ok: false, error: { code: e.code || 'ERROR', message: String(e.message || e) } }) }
+      return
+    }
+    if (req.method !== 'POST') return sendJson(res, 405, { error: 'method-not-allowed' })
+    try { const b = await body(req); const result = await service.saveAiCard({ projectId: b.projectId, card: b.card, version: b.version }, 'user'); sendJson(res, 200, { ok: true, result }) }
+    catch (e) { sendJson(res, 200, { ok: false, error: { code: e.code || 'ERROR', message: String(e.message || e) } }) }
+  })
   reg('/project-steward/api/scan', async (req, res) => {
     if (!guard(req, res)) return
     const b = await body(req)

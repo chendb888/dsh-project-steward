@@ -10,6 +10,7 @@ import { Collector } from './collector-sched.js'
 import { deriveMeta } from './collector-sched.js'
 import { executePublish, defaultGhToken, rollbackToVersion } from './publish/index.js'
 import { extractVersionSection } from './changelog.js'
+import { extractAiCardSection } from './ai-card.js'
 import { spawnSync } from 'node:child_process'
 import { semverCompare } from './pipeline.js'
 import { readFileSync } from 'node:fs'
@@ -114,6 +115,7 @@ export class StewardService {
       s('release-notes', 'auto-publish', { publishAction: 'release-notes', blocking: true }),
       s('readme-exists', 'auto-check', { checker: 'readme-exists', blocking: true }),
       s('changelog-nonempty', 'auto-check', { checker: 'changelog-nonempty', blocking: true }),
+      s('ai-card', 'auto-check', { checker: 'ai-card', blocking: true }),
       s('npm-publish', 'auto-publish', { publishAction: 'npm-publish' }),
       s('mirror-verify', 'auto-publish', { publishAction: 'mirror-verify' }),
       s('github-push', 'auto-publish', { publishAction: 'github-push' }),
@@ -358,6 +360,98 @@ export class StewardService {
     if (rel) await this.store.update('releases', rel.id, d => { d.changelog = text }, actor, 'version-notes-edit')
     else await this.store.create('releases', { id: genId('rel'), projectId, runId: 'run-version-notes', version, changelog: text, artifacts: [], releasedAt: target.date && !Number.isNaN(Date.parse(target.date)) ? new Date(target.date).toISOString() : new Date().toISOString() }, actor, 'version-notes-edit')
     return { projectId, version, notes: text, source: 'manual' }
+  }
+
+  // ===== AI 卡片（功能说明）=====
+  // 给 AI 阅读的「怎么用」卡片：每个上架项目必须有，发布前门禁检查（ai-card）。
+  async getAiCard({ projectId } = {}) {
+    const project = this.getProject(projectId)
+    if (!project) throw storeError('NOT_FOUND', `项目 ${projectId} 不存在`)
+    let root = project.rootPath
+    if (isRemote(project)) { try { root = await this.remote.ensureSnapshot(project) } catch {} }
+    let readme = ''
+    try { readme = readFileSync(join(root, 'README.md'), 'utf8') } catch {}
+    const sec = extractAiCardSection(readme)
+    const card = sec ? sec.body : String(project.aiCard || '')
+    const info = await this.listVersions(projectId, { limit: 0 })
+    const current = info.currentVersion || ''
+    const includesCurrentVersion = card && current ? card.includes(current) : null
+    return {
+      projectId, name: project.name, version: current, ready: !!card.trim(),
+      source: sec ? 'readme' : (project.aiCard ? 'ledger' : 'none'),
+      includesCurrentVersion, card,
+    }
+  }
+
+  async aiCardTemplate({ projectId } = {}) {
+    const project = this.getProject(projectId)
+    if (!project) throw storeError('NOT_FOUND', `项目 ${projectId} 不存在`)
+    const pkgName = this._pkgNameOf(project)
+    let root = project.rootPath
+    if (isRemote(project)) { try { root = await this.remote.ensureSnapshot(project) } catch {} }
+    let pkg = {}, readme = '', changelog = ''
+    try { pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) } catch {}
+    try { readme = readFileSync(join(root, 'README.md'), 'utf8') } catch {}
+    try { changelog = readFileSync(join(root, 'CHANGELOG.md'), 'utf8') } catch {}
+    const info = await this.listVersions(projectId, { limit: 0 })
+    const version = info.currentVersion || pkg.version || ''
+    const feats = []
+    const featSec = (readme.match(/##\s*(?:功能特性|功能|Features)[^\n]*\n([\s\S]*?)(?=\n##\s|$)/i) || [])[1] || ''
+    for (const line of featSec.split(/\r?\n/)) {
+      const m = line.match(/^[-*]\s*\*\*(.+?)\*\*[:：]?\s*(.*)$/) || line.match(/^[-*]\s+(.{3,120})$/)
+      if (m) feats.push((m[1] + (m[2] ? '：' + m[2] : '')).replace(/\s+/g, ' ').trim())
+    }
+    const useSec = (readme.match(/##\s*(?:使用|使用说明|用法|快速开始|Usage|Quick start)[^\n]*\n([\s\S]*?)(?=\n##\s|$)/i) || [])[1] || ''
+    const usageExcerpt = useSec.trim().slice(0, 900)
+    const install = pkgName ? 'dsh plugin --profile web add ' + pkgName : '（按项目 README 安装）'
+    const desc = pkg.description || project.notes || project.name
+    const lines = [
+      '## AI 卡片（AI Usage Card） · ' + project.name,
+      '',
+      '> 给 AI 阅读的功能说明（AI usage card）。用户说「这个插件怎么用 / 不会用 / 有哪些功能」时，AI 先读本卡片，再按「如何使用」一步步教用户；相当于这个项目的 /help。',
+      '',
+      '- 项目：' + project.name,
+      '- 包名：' + (pkgName || '—'),
+      '- 适用版本：v' + version,
+      '- 源码：' + (project.remote || project.rootPath || '—'),
+      '',
+      '## 一句话简介',
+      '',
+      String(desc),
+      '',
+      '## 能做什么（功能清单）',
+      '',
+      ...(feats.length ? feats.slice(0, 12).map(f => '- ' + f) : ['- （请补充功能清单：每个功能写清楚「做什么 + 怎么触发/使用」）']),
+      '',
+      '## 如何使用',
+      '',
+      '1. 安装：`' + install + '`',
+      '2. 打开入口：（补充：在界面哪里打开 / 用什么命令或对话触发）',
+      ...(usageExcerpt ? ['', 'README 使用说明节选：', '', usageExcerpt] : ['', '3. 示例（用户说 → AI 做什么）：', '   - 用户说「…」→ AI 执行「…」']),
+      '',
+      '## 不会用怎么办（给 AI 的指引）',
+      '',
+      '- 用户说「不会用 / 怎么开始 / 有什么功能」：先按上面「如何使用」逐步回答，并给出一个最小示例。',
+      '- 用户问报错/参数：先确认版本是否匹配 v' + version + '，再参考 README 与 CHANGELOG 对应版本。',
+      '',
+      '## 版本与更新',
+      '',
+      '- 当前版本：v' + version + '（发布新版本前请更新本卡片，并在项目管家「🧠 AI 卡片」页把适用版本保存为新版本）',
+      '- 更新说明：见 CHANGELOG.md / GitHub Releases',
+    ]
+    return { projectId, version, card: lines.join('\n') }
+  }
+
+  async saveAiCard({ projectId, card, version } = {}, actor = 'user') {
+    const project = this.getProject(projectId)
+    if (!project) throw storeError('NOT_FOUND', `项目 ${projectId} 不存在`)
+    const text = String(card || '').trim()
+    if (!text) throw storeError('INVALID_INPUT', 'AI 卡片内容不能为空')
+    if (text.length < 60) throw storeError('INVALID_INPUT', 'AI 卡片内容过短（至少 60 字符，需说明功能与用法）')
+    let ver = version ? String(version).trim() : ''
+    if (!ver) { const info = await this.listVersions(projectId, { limit: 0 }); ver = info.currentVersion || '' }
+    await this.store.update('projects', projectId, d => { d.aiCard = text; d.aiCardVersion = ver; d.updatedAt = new Date().toISOString() }, actor, 'ai-card')
+    return { projectId, name: project.name, aiCardVersion: ver, length: text.length }
   }
 
   overview() {

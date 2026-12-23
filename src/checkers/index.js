@@ -3,6 +3,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { extractAiCardSection } from '../ai-card.js'
 
 const now = () => new Date().toISOString()
 const ev = (summary, extra = {}) => ({ kind: 'check', summary, at: now(), ...extra })
@@ -103,6 +104,19 @@ export const checkers = {
     if (content.trim().length < 50) return ev(`README 过简（${content.trim().length} 字符），需含功能/安装/版本说明`, { exitCode: 1 })
     if (run?.version && !content.includes(run.version)) return ev(`README 未含当前版本 ${run.version} 的更新说明`, { exitCode: 1 })
     return ev(`README 齐备（${found}，${content.length} 字符）`, { exitCode: 0, files: [join(root, found)] })
+  },
+
+  // AI 卡片（功能说明）发布前门禁：项目介绍（README）必须包含给 AI 读的功能/用法说明章节，且含当前发布版本
+  'ai-card': (project, run, io = defaultIo) => {
+    const readme = io.readFile(join(project.rootPath, 'README.md'))
+    if (!readme.trim()) return ev('缺少 README：AI 卡片（功能说明）必须写在项目介绍 README 中', { exitCode: 1 })
+    const sec = extractAiCardSection(readme)
+    if (!sec) return ev('项目介绍（README）缺少「AI 卡片」章节：需要说明项目的全部功能以及每个功能如何使用（供 AI 读取 / 类似 /help）——请在 README 加入「## AI 卡片（AI Usage Card）」章节再发布', { exitCode: 1 })
+    const body = sec.body
+    if (body.length < 150) return ev(`AI 卡片内容过短（${body.length} 字符）：需列出全部功能与使用方式，至少 150 字符`, { exitCode: 1 })
+    if (run?.version && !body.includes(run.version)) return ev(`AI 卡片未包含当前版本 v${run.version}：请更新功能/用法说明并在 AI 卡片中写明版本号`, { exitCode: 1 })
+    if (!/(功能|Features?)/i.test(body) || !/(使用|用法|Usage|How to use)/i.test(body)) return ev('AI 卡片需同时包含「功能」与「如何使用」两部分，才算完成功能说明', { exitCode: 1 })
+    return ev(`AI 卡片已就绪（README 中 ${body.length} 字符，含 v${run?.version || '-'} 功能与用法说明）`, { exitCode: 0 })
   },
 }
 

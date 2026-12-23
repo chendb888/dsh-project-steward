@@ -3,6 +3,14 @@
 本文件记录 `@chendb888/dsh-project-steward`（项目管家）逐版本变更。
 格式参考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [SemVer](https://semver.org/)。
 
+## [0.2.6] - 2026-12-22
+
+### Added
+- **AI 卡片（功能说明）**：每个上架项目的 README（项目介绍）必须包含「AI 卡片（AI Usage Card）」章节：列出全部功能、如何使用、不会用时怎么办，并写明当前版本号；供 AI 搜索/读取并在用户「不会用」时按卡片教学（类似项目 /help）。
+- 新增发布前门禁 `ai-card`（加入一键部署工作流与 dsh-plugin 模板）：README 缺 AI 卡片、内容过短、缺「功能」或「使用」部分、未包含当前发布版本号 → 阻断发布。
+- 新增左侧「🧠 AI 卡片」页（查看/生成 README 用模板/维护卡片）与工具 `steward_ai_card`（读取）/ `steward_set_ai_card`（保存草稿）。
+- README 顶部的 AI 卡片章节（含 v0.2.6 功能与用法说明）。
+
 ## [0.2.5] - 2026-12-22
 
 ### Changed

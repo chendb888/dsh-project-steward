@@ -71,6 +71,7 @@ export const Project = z.object({
   tags: z.array(z.string()).default([]), notes: z.string().optional(), templateId: z.string().optional(),
   distribution: z.enum(['public', 'custom-private']).default('public'),
   createdAt: iso, updatedAt: iso, lastReleaseAt: iso.optional(), currentVersion: z.string().optional(),
+  aiCard: z.string().optional(), aiCardVersion: z.string().optional(),
 })
 export const Channel = z.object({
   id: id('ch'), name: z.string().min(1), category: ChannelCategory,
@@ -215,6 +216,8 @@ export const inputs = {
   rollback: z.object({ projectId: z.string(), version: z.string().min(1), reason: z.string().min(1), dryRun: z.boolean().optional() }),
   versionNotes: z.object({ projectId: z.string(), version: z.string().min(1) }),
   versionNotesEdit: z.object({ projectId: z.string(), version: z.string().min(1), notes: z.string().min(1) }),
+  aiCardGet: z.object({ projectId: z.string() }),
+  aiCardSet: z.object({ projectId: z.string(), card: z.string().min(60), version: z.string().optional() }),
   listingCreate: z.object({ projectId: z.string(), channelId: z.string(), releaseId: z.string() }),
   listingUpdate: z.object({ listingId: z.string(), to: ListingStatus, note: z.string().optional(), platformUrl: z.string().optional() }),
   channelAdd: z.object({ name: z.string().min(1), category: ChannelCategory, materialTemplate: z.array(MaterialItem).optional(), credentialRef: CredentialRef.optional(), url: z.string().optional() }),

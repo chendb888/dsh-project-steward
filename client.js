@@ -701,6 +701,63 @@ window.__ModuleLoader__.load({
             } }, '保存')))) : null)
     }
 
+    // ---- AI 卡片（功能说明 / 类似 /help）----
+    function AICardPage({ data, reload }) {
+      const list = data.projects || []
+      const [pid, setPid] = useState('')
+      const [card, setCard] = useState('')
+      const [version, setVersion] = useState('')
+      const [proj, setProj] = useState(null)
+      const [busy, setBusy] = useState(false)
+      const [msg, setMsg] = useState('')
+      const load = async (id) => {
+        if (!id) { setProj(null); setCard(''); setVersion(''); return }
+        try {
+          const j = await api('/project-steward/api/project?id=' + encodeURIComponent(id))
+          if (j.project) {
+            setProj(j.project); setCard(j.project.aiCard || '')
+            setVersion(j.project.aiCardVersion || j.project.currentVersion || (j.project.lastRelease && j.project.lastRelease.version) || '')
+          }
+        } catch {}
+      }
+      useEffect(() => { if (!pid && list.length) setPid(list[0].id) }, [list])
+      useEffect(() => { load(pid) }, [pid])
+      const gen = async () => {
+        setBusy(true); setMsg('')
+        try {
+          const j = await post('/project-steward/api/ai-card/template', { projectId: pid })
+          if (j.ok) { setCard(j.result.card); setVersion(j.result.version); setMsg('已按 README 生成模板（请补全「如何使用」的入口说明后再保存）') }
+          else setMsg('生成失败：' + (j.error?.message || ''))
+        } catch (e) { setMsg('生成失败：' + String(e)) } finally { setBusy(false) }
+      }
+      const save = async () => {
+        if (!card.trim()) { setMsg('AI 卡片内容不能为空'); return }
+        setBusy(true); setMsg('')
+        try {
+          const j = await post('/project-steward/api/ai-card', { projectId: pid, card, version })
+          if (j.ok) { setMsg('已保存（适用版本 v' + (j.result.aiCardVersion || '—') + '）'); await load(pid); if (reload) await reload() }
+          else setMsg('保存失败：' + (j.error?.message || ''))
+        } catch (e) { setMsg('保存失败：' + String(e)) } finally { setBusy(false) }
+      }
+      const status = proj ? (proj.aiCard && proj.aiCard.trim()
+        ? (proj.aiCardVersion === version ? '已就绪（v' + proj.aiCardVersion + '）' : '已填写，但适用版本 ' + (proj.aiCardVersion || '未标记') + ' 与当前填写版本不一致')
+        : '缺失（发布前门禁会阻断发布）') : ''
+      return h('div', { style: T.panel },
+        h('div', { style: T.panelTitle }, '🧠 AI 卡片（功能说明）', h('span', { style: { fontSize: '11px', color: sub, marginLeft: 'auto' } }, '给 AI 看的「怎么用」卡片 · 相当于项目 /help')),
+        h('div', { style: { fontSize: '11px', color: sub, marginBottom: '10px' } }, '每个上架项目必须有一张 AI 卡片：说明功能有哪些、怎么用、不会用时怎么办。发布前门禁会检查卡片存在且适用版本 = 本次发布版本；用户说「不会用」时 AI（工具 steward_ai_card）会读取本卡片来教用户。'),
+        h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', marginBottom: '10px' } },
+          h('select', { style: { ...T.select, minWidth: '220px' }, value: pid, onChange: e => setPid(e.target.value) }, list.map(p => h('option', { key: p.id, value: p.id }, p.name))),
+          h('span', { style: { fontSize: '12px', color: sub } }, '适用版本：'),
+          h('input', { style: { ...T.input, width: '110px' }, value: version, onChange: e => setVersion(e.target.value), placeholder: '如 0.2.6' }),
+          h('span', { style: { ...T.badge, background: proj && proj.aiCard ? 'rgba(34,160,107,.15)' : 'rgba(229,72,77,.12)', color: proj && proj.aiCard ? C.listed : C.rejected } }, proj && proj.aiCard ? '已填写' : '未填写'),
+          h('span', { style: { ...T.btnGhost, marginLeft: 'auto' }, onClick: busy ? undefined : gen }, '✨ 自动生成模板')),
+        msg ? h('div', { style: { fontSize: '12px', color: sub, marginBottom: '8px' } }, msg) : null,
+        h('textarea', { style: { width: '100%', boxSizing: 'border-box', minHeight: '360px', background: bg, color: text, border: '1px solid ' + border, borderRadius: '8px', padding: '10px 12px', fontSize: '12px', fontFamily: 'ui-monospace,Consolas,monospace', lineHeight: 1.6 }, value: card, onChange: e => setCard(e.target.value), placeholder: '点上方「✨ 自动生成模板」按 README 生成，或手动填写 AI 卡片（Markdown）…' }),
+        h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', marginTop: '10px' } },
+          h('span', { style: { fontSize: '11px', color: sub } }, status || ''),
+          h('span', { style: { ...T.btn, marginLeft: 'auto', opacity: busy ? 0.6 : 1 }, onClick: busy ? undefined : save }, busy ? '保存中…' : '💾 保存 AI 卡片')))
+    }
+
     // ---- 主页面 ----
     function DeployDialog({ projects, onClose, onDone }) {
       const regList = projects || []
@@ -841,8 +898,8 @@ window.__ModuleLoader__.load({
       const [search, setSearch] = useState('')
       const [collectBusy, setCollectBusy] = useState(false)
       const refreshCollect = async () => { setCollectBusy(true); try { await post('/project-steward/api/collect', {}); await reload() } finally { setCollectBusy(false) } }
-      const NAV = [['dashboard', '🏬', '店铺概况'], ['products', '🛒', '商品货架'], ['versions', '🧬', '版本管理'], ['market', '📊', '市场情报'], ['website', '🌐', '个人网站'], ['channels', '🔌', '发布渠道'], ['settings', '⚙️', '设置']]
-      const titles = { dashboard: '店铺概况', products: '商品货架', versions: '版本管理', market: '市场情报', website: '个人网站', channels: '发布渠道', settings: '设置' }
+      const NAV = [['dashboard', '🏬', '店铺概况'], ['products', '🛒', '商品货架'], ['versions', '🧬', '版本管理'], ['ai-card', '🧠', 'AI 卡片'], ['market', '📊', '市场情报'], ['website', '🌐', '个人网站'], ['channels', '🔌', '发布渠道'], ['settings', '⚙️', '设置']]
+      const titles = { dashboard: '店铺概况', products: '商品货架', versions: '版本管理', 'ai-card': 'AI 卡片', market: '市场情报', website: '个人网站', channels: '发布渠道', settings: '设置' }
       // The store already renders Chinese copy. Browser translation can replace React's text nodes before metrics arrive.
       return h('div', { style: T.app, lang: 'zh-CN', translate: 'no', className: 'notranslate' },
         h('div', { style: T.side },
@@ -855,6 +912,7 @@ window.__ModuleLoader__.load({
             page === 'dashboard' ? h(Dashboard, { data, goShelf: () => setPage('products'), goVersions: (pid) => { if (pid) setVersionPid(pid); setPage('versions') } }) :
             page === 'products' ? h(ProductsPage, { data, onOpen: setOpen, query: search }) :
             page === 'versions' ? h(VersionPage, { data, reload, initialPid: versionPid }) :
+            page === 'ai-card' ? h(AICardPage, { data, reload }) :
             page === 'market' ? h(MarketPage, { data, reload }) :
             page === 'website' ? h(WebsitePage) :
             page === 'settings' ? h(SettingsPage, { data }) : h(ChannelsPage, { data }))),

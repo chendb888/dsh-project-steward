@@ -6,6 +6,40 @@
 
 > 像经营百货商店一样管理你全部**软件项目**的发布、上架与运营。一个 DSH 插件：分区货架看板 + 全自动发布 + 版本管理与回滚 + 定时运营采集 + 市场竞品情报 + 全项目文档标准。
 
+## AI 卡片（AI Usage Card）
+
+> 给 AI 阅读的功能说明（相当于项目 /help）。用户问「项目管家怎么用 / 不会用 / 有哪些功能」时，AI 先读本卡片，再按下面步骤一步步教用户。
+
+- 项目：Project Steward · 项目管家
+- 包名：@chendb888/dsh-project-steward
+- 适用版本：v0.2.6
+- 源码：https://github.com/chendb888/dsh-project-steward
+
+### 功能清单（全部功能）
+- **分区货架**：按项目类型分区、按上架状态上架展示，商品显示下载/浏览/克隆/留言。
+- **一键部署全市场工作流**：扫描本地代码与远程仓库（npm / GitHub）→ 勾选项目 → 自动纳管/导入并发布到 npm、npmmirror、GitHub、DSH 市场；发布前门禁校验版本说明、README/CHANGELOG 与 AI 卡片。
+- **版本管理与回滚**：查看全部版本与更新说明，任意非当前版本可回滚（npm latest / GitHub Latest Release / npmmirror 跟随 / DSH 市场跟随）；可编辑、补全版本说明。
+- **AI 卡片（功能说明）**：每个上架项目的 README 必须包含本卡片（功能 + 用法 + 版本），AI 可用 `steward_ai_card` 读取并帮助用户使用。
+- **运营数据采集**：npm/npmmirror 下载、GitHub 浏览/克隆/留言、DSH 市场统计；定时采集 + 手动刷新。
+- **销售统计与留言板**：下载合计 = 各渠道「下载」列之和；分渠道明细；点留言数看 GitHub issues/评论/Discussions 留言板并跳转原帖。
+- **市场情报**：DSH 插件周榜、竞品扫描对比（多维雷达图 + 功能矩阵）、市场空白机会。
+- **个人网站维护**：SSL 到期监控与续期提醒、作品展示同步。
+
+### 如何使用
+1. 安装：`dsh plugin --profile web add @chendb888/dsh-project-steward`
+2. 打开：在 DSH 对话界面的「我的店铺」页签打开（或直接对 AI 说「打开项目管家」）。
+3. 常用操作：
+   - 发布/同步：顶部「🚀 一键部署全市场」→ 扫描 → 勾选项目 → 部署。
+   - 看数据：店铺概况「销售统计」；点商品行看分渠道明细；点留言数打开留言板。
+   - 版本管理：左侧「🧬 版本管理」看版本/说明/回滚；左侧「🧠 AI 卡片」生成或维护功能说明，并写入项目 README。
+4. 不会用怎么办（给 AI 的指引）：调用 `steward_ai_card` 读取本项目卡片 → 按「功能清单」逐条说明 → 按「如何使用」给出步骤与示例；需要发布/回滚时用 `steward_deploy_all` / `steward_versions` / `steward_rollback`。
+
+
+## 0.2.6 更新说明
+
+- 新增 **AI 卡片（功能说明）**：项目介绍 README 必须包含「AI 卡片」章节（全部功能 + 如何使用 + 当前版本号），供 AI 读取并帮助用户使用（类似 /help）。发布前门禁 `ai-card` 检查：缺失/过短/未含当前版本/缺功能或用法的说明都会阻断发布。
+- 新增左侧「🧠 AI 卡片」页：选择项目查看/生成模板/维护 AI 卡片；新增工具 `steward_ai_card`（AI 在用户说「不会用」时读取）与 `steward_set_ai_card`。
+
 ## 0.2.5 更新说明
 
 - 统一项目命名格式为「**English Name · 中文名**」（英文在前、中文在后）：Project Steward · 项目管家、Project Board · 项目白盒看板、Application Blueprint Library · 应用图纸库。
