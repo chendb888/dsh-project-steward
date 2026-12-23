@@ -35,19 +35,37 @@ export const adapters = {
               raw = days.reduce((a, d) => a + (d.downloads || 0), 0)
               downloadsYesterday = 0
               downloadsLastDayMs = 0
-              // npm 下载数据有约 1 天延迟：昨日取官方 last-day 报告日
+              // npm 下载数据有约 1 天延迟：昨日取官方 last-day 报告日；滚动更新期间 last-day 可能瞬时返回 0，
+              // 此时用范围接口同一天的值校正，仍为 0 则取范围里最近一个有数据的日期（避免把昨日清零）
+              let yVal = null, yEnd = ''
               try {
                 const r2 = await f(`https://api.npmjs.org/downloads/point/last-day/${encodeURIComponent(pkg)}`)
                 const j2 = await r2.json()
-                if (Number.isFinite(j2?.downloads)) {
-                  downloadsYesterday = j2.downloads
-                  if (j2.end) downloadsLastDayMs = Date.parse(j2.end + 'T00:00:00Z')
-                }
+                if (Number.isFinite(j2?.downloads)) { yVal = j2.downloads; yEnd = j2.end || '' }
               } catch {}
-              if (!downloadsLastDayMs) {
-                const last = days[days.length - 1]
-                downloadsYesterday = last?.downloads || 0
-                if (last?.day) downloadsLastDayMs = Date.parse(last.day + 'T00:00:00Z')
+              if (yVal !== null) {
+                const endDay = yEnd ? days.find(d => d.day === yEnd) : null
+                const rangeVal = endDay ? (endDay.downloads || 0) : 0
+                if (yVal > 0) {
+                  downloadsYesterday = yVal
+                  downloadsLastDayMs = yEnd ? (Date.parse(yEnd + 'T00:00:00Z') || 0) : 0
+                } else if (rangeVal > 0) {
+                  downloadsYesterday = rangeVal
+                  downloadsLastDayMs = Date.parse(endDay.day + 'T00:00:00Z') || 0
+                } else {
+                  const nz = [...days].reverse().find(d => (d.downloads || 0) > 0)
+                  if (nz) {
+                    downloadsYesterday = nz.downloads
+                    downloadsLastDayMs = Date.parse(nz.day + 'T00:00:00Z') || 0
+                  } else {
+                    downloadsYesterday = 0
+                    downloadsLastDayMs = yEnd ? (Date.parse(yEnd + 'T00:00:00Z') || 0) : 0
+                  }
+                }
+              } else {
+                const nz = [...days].reverse().find(d => (d.downloads || 0) > 0)
+                downloadsYesterday = nz ? nz.downloads : 0
+                downloadsLastDayMs = nz ? (Date.parse(nz.day + 'T00:00:00Z') || 0) : 0
               }
               if (raw > 0 || downloadsYesterday > 0) { ok = true; break }
             } catch {}
@@ -160,19 +178,11 @@ export const adapters = {
         // DSH 市场：按用户要求作为独立渠道统计 —— 官方市场的统计快照写入 downloads 并计入下载合计
         const dayMs = (d, withTime) => { try { return d ? (withTime ? Date.parse(d) : Date.parse(String(d).slice(0, 10) + 'T00:00:00Z')) || 0 : 0 } catch { return 0 } }
         const md = e?.downloads || 0
-        // 昨日：官方市场 downloads = npm + npmmirror 的 30 天合计（downloadsNpm / downloadsNpmmirror 与两渠道 last-month 一致），
-        // 所以市场渠道昨日增量 = npm 昨日 + npmmirror 昨日（同口径）
-        let yNpm = 0, yMirror = 0
-        try { const r = await f(`https://api.npmjs.org/downloads/point/last-day/${encodeURIComponent(pkg)}`); const j = await r.json(); yNpm = Number(j?.downloads) || 0 } catch {}
-        try { const r = await f(`https://registry.npmmirror.com/downloads/point/last-day/${encodeURIComponent(pkg)}`); const j = await r.json(); yMirror = Number(j?.downloads) || 0 } catch {}
         metrics[l.id] = {
           downloads: md, stars: e?.stars || 0,
           marketDownloads: md,
           marketDownloadsNpm: e?.downloadsNpm || 0,
           marketDownloadsNpmmirror: e?.downloadsNpmmirror || 0,
-          downloadsYesterday: yNpm + yMirror,
-          marketYesterdayNpm: yNpm,
-          marketYesterdayNpmmirror: yMirror,
           marketCheckedAtMs: dayMs(e?.downloadsCheckedAt, true),
           marketSinceMs: dayMs(e?.downloadsStart, false),
           marketUntilMs: dayMs(e?.downloadsEnd, false),
@@ -204,14 +214,18 @@ export const adapters = {
           const j = await r.json()
           // 昨日下载：npmmirror 同样提供 last-day 接口（与 npm 同口径，约 1 天延迟）
           let downloadsYesterday = 0, downloadsLastDayMs = 0
-          try {
-            const r2 = await f(`https://registry.npmmirror.com/downloads/point/last-day/${encodeURIComponent(pkg)}`)
-            const j2 = await r2.json()
-            if (Number.isFinite(j2?.downloads)) {
-              downloadsYesterday = j2.downloads
-              if (j2.end) downloadsLastDayMs = Date.parse(j2.end + 'T00:00:00Z') || 0
-            }
-          } catch {}
+          for (let attempt = 0; attempt < 3; attempt++) {
+            try {
+              const r2 = await f(`https://registry.npmmirror.com/downloads/point/last-day/${encodeURIComponent(pkg)}`)
+              const j2 = await r2.json()
+              if (Number.isFinite(j2?.downloads)) {
+                downloadsYesterday = j2.downloads
+                if (j2.end) downloadsLastDayMs = Date.parse(j2.end + 'T00:00:00Z') || 0
+                if (downloadsYesterday > 0) break
+              }
+            } catch {}
+            if (attempt < 2) await new Promise(res => setTimeout(res, io.npmRetryDelayMs ?? 5000))
+          }
           metrics[l.id] = { downloads: j.downloads || 0, downloadsYesterday, downloadsLastDayMs }
         } catch { metrics[l.id] = {} }
       }

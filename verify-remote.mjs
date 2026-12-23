@@ -226,13 +226,27 @@ check('DSH市场索引抓取失败时跳过写入（不用 0 覆盖已有数据�
 }
 const mirrorYRes = await collectors['mirror'].fetch([{ id: 'lst-mir', pkgName: 'x-mirror-pkg' }], null, { fetch: async (url) => ({ json: async () => String(url).includes('last-month') ? ({ downloads: 631, start: '2026-11-23', end: '2026-12-22' }) : ({ downloads: 15, start: '2026-12-22', end: '2026-12-22' }) }) })
 check('npmmirror 采集：下载 + 昨日（last-day）', mirrorYRes.metrics['lst-mir'].downloads === 631 && mirrorYRes.metrics['lst-mir'].downloadsYesterday === 15)
-const marketYRes = await collectors['plugin-market'].fetch([{ id: 'lst-my', pkgName: '@chendb888/dsh-project-steward' }], null, { fetch: async (url) => {
+{
+  const ydDir = join(tmpdir(), `steward-verify-yday-${Date.now()}`)
+  mkdirSync(ydDir, { recursive: true })
+  const svcY = new StewardService({ dataDir: ydDir, dryRun: true })
+  const py = await svcY.registerProject({ name: 'verify-yday', rootPath: ydDir, type: 'dsh-plugin' }, 'verify')
+  const cN = await svcY.listing.registerChannel({ name: 'npm', category: 'npm-registry' }, 'verify')
+  const cM = await svcY.listing.registerChannel({ name: 'npmmirror', category: 'mirror' }, 'verify')
+  const cK = await svcY.listing.registerChannel({ name: 'DSH市场', category: 'plugin-market' }, 'verify')
+  await svcY.ops.addMetric({ projectId: py.id, channelId: cN.id, date: '2026-12-23', metrics: { downloads: 5540, downloadsYesterday: 116 }, overwrite: true }, 'verify')
+  await svcY.ops.addMetric({ projectId: py.id, channelId: cM.id, date: '2026-12-23', metrics: { downloads: 631, downloadsYesterday: 15 }, overwrite: true }, 'verify')
+  await svcY.ops.addMetric({ projectId: py.id, channelId: cK.id, date: '2026-12-23', metrics: { downloads: 6171 }, overwrite: true }, 'verify')
+  const smY = svcY.storeSummary()
+  const mkY = smY.perProject[0].channels.find(c => c.channelId === cK.id)
+  check('DSH市场昨日 = npm 昨日 + npmmirror 昨日（storeSummary 同口径推导）', mkY.downloadsYesterday === 131 && smY.perProject[0].downloadsYesterday === 262 && smY.totals.downloadsYesterday === 262, JSON.stringify({ mkt: mkY.downloadsYesterday, py: smY.perProject[0].downloadsYesterday, total: smY.totals.downloadsYesterday }))
+}
+const npmTransient = await collectors['npm-registry'].fetch([{ id: 'lst-nt', pkgName: 'x-npm-transient' }], null, { npmRetryDelayMs: 1, fetch: async (url) => {
   const u = String(url)
-  if (u.includes('awesome-dsh-plugin.com')) return { json: async () => ({ plugins: [{ name: 'dsh-project-steward', npm: '@chendb888/dsh-project-steward', downloads: 6171, downloadsNpm: 5540, downloadsNpmmirror: 631, downloadsStart: '2026-11-23', downloadsEnd: '2026-12-22', downloadsCheckedAt: '2026-12-23' }] }) }
-  if (u.includes('api.npmjs.org')) return { json: async () => ({ downloads: 116 }) }
-  return { json: async () => ({ downloads: 15 }) }
+  if (u.includes('/range/')) return { json: async () => ({ downloads: [{ day: '2026-12-20', downloads: 200 }, { day: '2026-12-21', downloads: 116 }, { day: '2026-12-22', downloads: 0 }] }) }
+  return { json: async () => ({ downloads: 0, end: '2026-12-21' }) }
 } })
-check('DSH市场 昨日 = npm 昨日 + npmmirror 昨日（同官方合计口径）', marketYRes.metrics['lst-my'].downloads === 6171 && marketYRes.metrics['lst-my'].downloadsYesterday === 131 && marketYRes.metrics['lst-my'].marketYesterdayNpm === 116 && marketYRes.metrics['lst-my'].marketYesterdayNpmmirror === 15)
+check('npm 昨日瞬时 0 时用范围接口同日值校正（不清零）', npmTransient.metrics['lst-nt'].downloadsYesterday === 116 && npmTransient.metrics['lst-nt'].downloadsLastDayMs === Date.parse('2026-12-21T00:00:00Z'))
 
 // 11. 一键部署全市场（deployAll）：本地项目 + 注入 IO，不上外网/不真发布
 const workD = join(tmpdir(), `steward-deploy-${Date.now()}`)
@@ -300,4 +314,3 @@ rmSync(work, { recursive: true, force: true })
 rmSync(workD, { recursive: true, force: true })
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAIL`)
 process.exit(fails === 0 ? 0 : 1)
-

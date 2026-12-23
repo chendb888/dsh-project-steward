@@ -489,7 +489,8 @@ export class StewardService {
     const perProject = []
     const chOrder = ['npm-registry', 'mirror', 'source-repo', 'plugin-market']
     const rank = {}
-    for (const c of this.store.list('channels')) { const i = chOrder.indexOf(c.category); rank[c.id] = i < 0 ? 90 : i }
+    const catById = {}
+    for (const c of this.store.list('channels')) { const i = chOrder.indexOf(c.category); rank[c.id] = i < 0 ? 90 : i; catById[c.id] = c.category }
     for (const p of projects) {
       const ms = metrics.filter(m => m.projectId === p.id)
       const latest = latestByDate(ms)
@@ -511,6 +512,16 @@ export class StewardService {
       }
       // 固定渠道顺序（npm → npmmirror → GitHub → DSH市场），避免不同项目行序不一致
       channels.sort((a, b) => (rank[a.channelId] ?? 89) - (rank[b.channelId] ?? 89))
+      // DSH市场昨日 = npm 昨日 + npmmirror 昨日（官方市场 downloads = 两渠道 30 天合计，同口径折算）
+      const npmC = channels.find(c => catById[c.channelId] === 'npm-registry')
+      const mirC = channels.find(c => catById[c.channelId] === 'mirror')
+      const mktC = channels.find(c => catById[c.channelId] === 'plugin-market')
+      if (mktC) {
+        mktC.downloadsYesterday = (npmC?.downloadsYesterday || 0) + (mirC?.downloadsYesterday || 0)
+        mktC.marketYesterdayNpm = npmC?.downloadsYesterday || 0
+        mktC.marketYesterdayNpmmirror = mirC?.downloadsYesterday || 0
+      }
+      sum.downloadsYesterday = channels.reduce((a, c) => a + (c.downloadsYesterday || 0), 0)
       for (const k of Object.keys(totals)) totals[k] += sum[k]
       perProject.push({ projectId: p.id, name: p.name, type: p.type, stage: p.stage, channels, ...sum })
     }

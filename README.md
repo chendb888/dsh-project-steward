@@ -12,7 +12,7 @@
 
 - 项目：Project Steward · 项目管家
 - 包名：@chendb888/dsh-project-steward
-- 适用版本：v0.2.9
+- 适用版本：v0.2.10
 - 源码：https://github.com/chendb888/dsh-project-steward
 
 ### 功能清单（全部功能）
@@ -52,6 +52,10 @@
 ## 0.2.9 更新说明
 
 - 所有渠道「昨日」统计补全：npm、npmmirror、DSH市场均有昨日下载；GitHub 显示昨日浏览/克隆。npmmirror 使用 last-day 接口；DSH市场昨日 = npm 昨日 + npmmirror 昨日（官方市场同口径）。
+
+## 0.2.10 更新说明
+
+- 修复 npm / npmmirror「昨日」瞬时 0 被覆盖成 0 的问题（范围接口同日值校正 + 重试）；DSH市场昨日统一由 npm 昨日 + npmmirror 昨日同口径推导，昨日合计与下载合计同口径。
 
 ## 0.2.5 更新说明
 

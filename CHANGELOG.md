@@ -3,6 +3,14 @@
 本文件记录 `@chendb888/dsh-project-steward`（项目管家）逐版本变更。
 格式参考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [SemVer](https://semver.org/)。
 
+## [0.2.10] - 2026-12-23
+
+### Fixed
+- **npm「昨日」瞬时 0 不再清零**：npm last-day 数据滚动更新时偶尔返回 0，之前会把已采集的昨日值覆盖成 0。现在若 last-day 为 0 先用范围接口同一天的值校正，仍为 0 则取范围里最近一个有数据的日期。
+- **npmmirror「昨日」**：last-day 返回 0 时重试（最多 3 次）。
+- **DSH市场「昨日」**：改由汇总时用 npm 昨日 + npmmirror 昨日同口径推导（`marketYesterdayNpm` / `marketYesterdayNpmmirror`），不再额外请求两个接口，也不受瞬时失败影响；`昨日合计` 与 `下载合计` 同口径（=各渠道之和）。
+- 回归测试新增 npm 昨日瞬时 0 校正、市场昨日同口径推导检查（共 84 项 ALL PASS）。
+
 ## [0.2.9] - 2026-12-23
 
 ### Fixed
