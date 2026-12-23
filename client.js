@@ -27,7 +27,7 @@ window.__ModuleLoader__.load({
     }
     const STATUS_LABEL = { listed: '出售中', reviewing: '审核中', submitted: '审核中', draft: '待上架', rejected: '审核拒绝', delisted: '已下架' }
     const fmt = n => n == null ? '0' : (n >= 10000 ? (n / 10000).toFixed(1) + 'w' : n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n))
-    const count = n => n == null ? '—' : n.toLocaleString('zh-CN')
+    const count = n => (n == null || Number.isNaN(Number(n))) ? '0' : Number(n).toLocaleString('zh-CN')
     const money = n => '¥' + (n == null ? '0' : Number(n).toLocaleString())
     const bg = 'var(--dsw-alias-bg-base)', layer = 'var(--dsw-alias-bg-layer-1)', layer2 = 'var(--dsw-alias-bg-layer-2)'
     const border = 'var(--dsw-alias-border-l1)', text = 'var(--dsw-alias-label-primary)', sub = 'var(--dsw-alias-label-secondary)'
@@ -176,19 +176,19 @@ window.__ModuleLoader__.load({
                 h('td', { style: { ...T.td, padding: '10px 8px' } }, h('span', { style: { ...T.badge, background: BRAND_SOFT, color: BRAND } }, chName(c.channelId))),
                 cat === 'plugin-market'
                   ? h('td', { style: { ...T.td, padding: '10px 8px', textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: 700, color: text }, title: '官方市场统计窗口 ' + (c.marketSinceMs ? new Date(c.marketSinceMs).toISOString().slice(0, 10) : '?') + ' ~ ' + (c.marketUntilMs ? new Date(c.marketUntilMs).toISOString().slice(0, 10) : '?') + '（npm ' + count(c.marketDownloadsNpm || 0) + ' + npmmirror ' + count(c.marketDownloadsNpmmirror || 0) + '）' }, count(c.downloads))
-                  : ((cat === 'npm-registry' || cat === 'mirror') ? numTd(c.downloads) : dashTd),
+                  : numTd(c.downloads || 0),
                 (cat === 'npm-registry' || cat === 'mirror' || cat === 'plugin-market')
                   ? numTd(c.downloadsYesterday, c.downloadsYesterday > 0 ? C.listed : sub)
                   : (cat === 'source-repo'
                       ? h('td', { style: { ...T.td, padding: '10px 8px', textAlign: 'right', fontSize: '10.5px', color: sub, lineHeight: 1.5 }, title: 'GitHub 昨日：浏览 / 克隆' }, h('div', null, '浏览 ' + count(c.viewsYesterday || 0)), h('div', null, '克隆 ' + count(c.clonesYesterday || 0)))
-                      : dashTd),
-                cat === 'source-repo' ? numTd(c.views) : dashTd,
-                cat === 'source-repo' ? numTd(c.clones) : dashTd,
+                      : numTd(0)),
+                cat === 'source-repo' ? numTd(c.views || 0) : numTd(0),
+                cat === 'source-repo' ? numTd(c.clones || 0) : numTd(0),
                 cat === 'source-repo' ? h('td', { style: { ...T.td, padding: '10px 8px', textAlign: 'right', cursor: 'pointer' }, title: '点击查看该渠道留言板', onClick: () => setBoard({ projectId: sel.projectId, projectName: sel.name, channelId: c.channelId, channelName: chName(c.channelId) }) },
-                  h('span', { style: { color: (c.comments || 0) > 0 ? BRAND : sub, fontWeight: 700, fontVariantNumeric: 'tabular-nums', textDecoration: 'underline dotted', textUnderlineOffset: '2px' } }, count(c.comments))) : dashTd)
+                  h('span', { style: { color: (c.comments || 0) > 0 ? BRAND : sub, fontWeight: 700, fontVariantNumeric: 'tabular-nums', textDecoration: 'underline dotted', textUnderlineOffset: '2px' } }, count(c.comments))) : numTd(0))
             })))),
         h('div', { style: { fontSize: '10.5px', color: sub, marginTop: '12px', lineHeight: 1.7, padding: '0 2px' } },
-          '下载合计 = 各渠道「下载」列之和（npm 含命令行安装；npmmirror 为镜像渠道；DSH市场 为官方插件市场统计快照 = npm + npmmirror 的 30 天合计）。昨日：npm = npm last-day；npmmirror = npmmirror last-day；DSH市场 = npm 昨日 + npmmirror 昨日（同口径折算）；GitHub = 昨日浏览 / 克隆；均约 1 天延迟。浏览/克隆/留言来自 GitHub；「—」表示该渠道不提供该指标。')))
+          '下载合计 = 各渠道「下载」列之和（npm 含命令行安装；npmmirror 为镜像渠道；DSH市场 为官方插件市场统计快照 = npm + npmmirror 的 30 天合计）。昨日：npm = npm last-day；npmmirror = npmmirror last-day；DSH市场 = npm 昨日 + npmmirror 昨日（同口径折算）；GitHub = 昨日浏览 / 克隆；均约 1 天延迟。浏览/克隆/留言来自 GitHub；渠道本身不提供的指标统一显示 0（不是缺失）。')))
       return h('div', { style: T.panel },
         h('div', { style: T.panelTitle }, '📊 销售统计（各商品运营情况）', h('span', { style: { fontSize: '11px', color: sub, marginLeft: 'auto' } }, '点击商品行打开分渠道详情')),
         sorted.length === 0 ? h('div', { style: { color: sub, fontSize: '12px' } }, '暂无采集数据。') :
@@ -248,14 +248,14 @@ window.__ModuleLoader__.load({
       const fallback = dashboardListingCounts(data.projects)
       const listed = ov.counts?.listed ?? fallback.listed
       const listedListings = ov.counts?.listedListings ?? fallback.listedListings
-      const change = n => n == null ? '—' : '+' + count(n)
+      const change = n => '+' + count(n)
       const revenue = metric('revenue')
       const stats = [
         { label: '在售商品', value: count(listed), note: count(listedListings) + ' 条渠道上架记录', icon: '🏪', color: BRAND },
         { label: '下载', period: '近 30 天', value: count(metric('downloadsCumulative', 'downloads') ?? data.summary?.totals?.downloads), delta: metric('downloadsYesterday') ?? null, deltaLabel: '最近报告日', note: 'npm 下载量（含命令行安装）', icon: '⬇️', color: '#5b6cff' },
         { label: '浏览', period: '近 14 天', value: count(metric('views')), delta: metric('viewsYesterday') ?? null, deltaLabel: '昨日增加', icon: '👁️', color: '#0ea5e9' },
         { label: '留言', value: count(metric('comments')), note: '克隆 ' + count(metric('clones')) + ' · 昨日 ' + change(metric('clonesYesterday')), icon: '💬', color: '#22a06b' },
-        { label: '累计收入', value: revenue == null ? '—' : money(revenue), icon: '💰', color: '#f5a623' },
+        { label: '累计收入', value: revenue == null ? '0' : money(revenue), icon: '💰', color: '#f5a623' },
       ]
       const anomalies = ov.anomalies || []
       return h('div', null,
@@ -506,8 +506,8 @@ window.__ModuleLoader__.load({
             h('table', { style: T.table }, h('thead', null, h('tr', null, ['竞品', '⭐star', '⬇下载/fork', '最近更新', '链接'].map(x => h('th', { key: x, style: T.th }, x)))),
               h('tbody', null, (report.competitors || []).slice(0, 20).map(c => h('tr', { key: c.id },
                 h('td', { style: { ...T.td, fontWeight: 600 } }, c.name),
-                h('td', { style: T.td }, c.stars ?? '—'),
-                h('td', { style: T.td }, c.downloads ?? '—'),
+                h('td', { style: T.td }, c.stars ?? 0),
+                h('td', { style: T.td }, c.downloads ?? 0),
                 h('td', { style: T.td }, (c.lastUpdate || '').slice(0, 10) || '—'),
                 h('td', { style: T.td }, h('a', { href: c.url, target: '_blank', rel: 'noreferrer', style: { color: BRAND, fontSize: '11px' } }, '打开')))))))),
         h('div', { style: T.panel }, h('div', { style: T.panelTitle }, '📊 市场空白机会', h('span', { style: { ...T.btnGhost, marginLeft: 'auto' }, onClick: scanGaps }, '刷新空白')),

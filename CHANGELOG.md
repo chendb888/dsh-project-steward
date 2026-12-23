@@ -3,6 +3,13 @@
 本文件记录 `@chendb888/dsh-project-steward`（项目管家）逐版本变更。
 格式参考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [SemVer](https://semver.org/)。
 
+## [0.2.11] - 2026-12-23
+
+### Changed
+- **统计数据缺省统一显示 0，不再显示「—」**：下载 / 昨日 / 浏览 / 克隆 / 留言 / 收入等统计位置，渠道不提供该指标时显示 0（例如 npm、npmmirror、DSH市场的浏览/克隆/留言，GitHub 的下载）。
+- 概览卡片「浏览 / 留言 / 克隆 / 累计收入」与今日增幅（昨日增加）缺失时也显示 0 / +0；竞争对比表的 stars/downloads 缺失显示 0。
+- 图例更新：渠道本身不提供的指标统一显示 0（不是缺失）。
+
 ## [0.2.10] - 2026-12-23
 
 ### Fixed
