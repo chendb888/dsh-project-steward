@@ -296,7 +296,8 @@ window.__ModuleLoader__.load({
           h('text', { x: p[0], y: H - 8, textAnchor: 'middle', fontSize: 10, fill: sub }, labels[i]))))
       const peakVal = Math.max(...raw)
       const peakIdx = raw.indexOf(peakVal)
-      const growthText = prevVal > 0 ? ((curVal - prevVal) >= 0 ? '+' : '') + (((curVal - prevVal) / prevVal) * 100).toFixed(1) + '%' : (curVal > 0 ? '新增' : '0%')
+      const growthPctNum = prevVal > 0 ? ((curVal - prevVal) / prevVal) * 100 : null
+      const growthText = growthPctNum === null ? (curVal > 0 ? '新增' : '0%') : (growthPctNum > 999 ? '>+999%' : growthPctNum < -99 ? '<-99%' : (growthPctNum >= 0 ? '+' : '') + growthPctNum.toFixed(1) + '%')
       const card = (label, value, note, color) => h('div', { key: label, style: { ...T.stat, flex: '1', minWidth: '140px' } },
         h('div', { style: T.statLabel }, label),
         h('div', { style: { ...T.statNum, color: color || text } }, value),

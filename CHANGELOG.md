@@ -3,6 +3,11 @@
 本文件记录 `@chendb888/dsh-project-steward`（项目管家）逐版本变更。
 格式参考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [SemVer](https://semver.org/)。
 
+## [0.2.14] - 2026-12-23
+
+### Changed
+- 增长曲线「较前 7 天」环比文案：涨幅超过 999% 显示 `>+999%`，跌幅超过 99% 显示 `<-99%`，避免新项目前期基数很小时出现几万%的夸张数字。
+
 ## [0.2.13] - 2026-12-23
 
 ### Added
