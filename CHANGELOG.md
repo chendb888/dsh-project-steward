@@ -3,6 +3,11 @@
 本文件记录 `@chendb888/dsh-project-steward`（项目管家）逐版本变更。
 格式参考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [SemVer](https://semver.org/)。
 
+## [0.2.12] - 2026-12-23
+
+### Changed
+- **分渠道明细「昨日」列统一为单个数字**：不再对 GitHub 行显示「浏览 0 / 克隆 0」双行文字；所有渠道昨日列都只显示一个数字（GitHub 无下载指标显示 0），昨日浏览/克隆改为鼠标悬停提示（title）。
+
 ## [0.2.11] - 2026-12-23
 
 ### Changed
