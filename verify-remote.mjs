@@ -214,6 +214,16 @@ const fbRes = await collectors['plugin-market'].fetch([{ id: 'lst-f', pkgName: '
 check('DSH市场官方未出数时记 0（不复制 npm 下载）', fbRes.metrics['lst-f'].downloads === 0 && fbRes.metrics['lst-f'].marketDownloads === 0)
 const failRes = await collectors['plugin-market'].fetch([{ id: 'lst-x', pkgName: '@chendb888/dsh-project-steward' }], null, { marketRetryDelayMs: 1, fetch: async () => { throw new Error('fetch failed') } })
 check('DSH市场索引抓取失败时跳过写入（不用 0 覆盖已有数据）', !failRes.metrics['lst-x'])
+{
+  const aiDir = join(tmpdir(), `steward-auto-ai-${Date.now()}`)
+  mkdirSync(aiDir, { recursive: true })
+  writeFileSync(join(aiDir, 'package.json'), JSON.stringify({ name: 'x-auto-ai', version: '1.0.0' }))
+  writeFileSync(join(aiDir, 'README.md'), '# x-auto-ai\n\n用于验证 AI 卡片自动生成的示例项目。\n\n## 功能特性\n\n- **示例功能**：自动生成 AI 卡片。\n\n## 使用\n\n安装后直接使用。\n')
+  const evAi = await executePublish('ai-card', { project: { name: 'x-auto-ai', rootPath: aiDir, type: 'dsh-plugin' }, run: { version: '1.0.0' }, dryRun: false, io: { runCmd: () => ({ code: 0, out: '' }), fetch: async () => ({ ok: false, status: 404, json: async () => ({}) }) } })
+  const rd = readFileSync(join(aiDir, 'README.md'), 'utf8')
+  check('发布前自动生成 AI 卡片（写入 README，含功能/使用/版本）', evAi.exitCode === 0 && rd.includes('AI 卡片') && rd.includes('1.0.0') && rd.includes('功能清单') && rd.includes('如何使用'), evAi.summary)
+  rmSync(aiDir, { recursive: true, force: true })
+}
 
 // 11. 一键部署全市场（deployAll）：本地项目 + 注入 IO，不上外网/不真发布
 const workD = join(tmpdir(), `steward-deploy-${Date.now()}`)

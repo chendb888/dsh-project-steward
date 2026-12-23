@@ -10,7 +10,7 @@ export const builtinTemplates = [
       s('test', 'cli', { command: 'npm test' }),
       s('changelog-nonempty', 'auto-check', { checker: 'changelog-nonempty' }),
       s('readme-exists', 'auto-check', { checker: 'readme-exists' }),
-      s('ai-card', 'auto-check', { checker: 'ai-card' }),
+      s('ai-card', 'auto-publish', { publishAction: 'ai-card' }),
       s('secrets-check', 'auto-check', { checker: 'config-secrets-check' }),
       s('npm-publish', 'auto-publish', { publishAction: 'npm-publish' }),
       s('mirror-verify', 'auto-publish', { publishAction: 'mirror-verify' }),

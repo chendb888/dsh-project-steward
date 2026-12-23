@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isRemote, remoteSourceKind, githubRepoFor, parseGitHubRepo } from '../remote.js'
+import { extractAiCardSection, extractReadmeFeatures, extractReadmeUsage, buildAiCardSection, insertAiCardIntoReadme } from '../ai-card.js'
 
 const now = () => new Date().toISOString()
 const ev = (summary, extra = {}) => ({ kind: 'command', summary, at: now(), ...extra })
@@ -181,6 +182,56 @@ export const publishActions = {
   'docker-push': { channelCategory: 'container-registry', label: 'Docker 推送' },
   'web-deploy': { channelCategory: 'web-deploy', label: 'Web 部署' },
   'release-notes': { label: '版本更新说明' },
+  'ai-card': { label: 'AI 卡片（功能说明，自动生成/更新）' },
+}
+
+// 发布前自动确保 README（项目介绍）里有当前版本的 AI 卡片（功能清单 + 如何使用）：
+// AI 负责生成/更新；用户只需在版本管理里查看和检查。缺失或未含当前版本时自动写入并提交（本地 git / GitHub API）。
+async function ensureAiCard({ project, run, root, fetchImpl, token, runCmd, remote }) {
+  const version = run.version
+  const rdPath = join(root, 'README.md')
+  let readme = ''
+  try { readme = readFileSync(rdPath, 'utf8') } catch {}
+  const sec = extractAiCardSection(readme)
+  if (sec && sec.body.includes(version) && sec.body.length >= 150 && /(功能|Features?)/i.test(sec.body) && /(使用|用法|Usage|How to use)/i.test(sec.body)) {
+    return ev(`ai-card：AI 卡片已就绪（README 中 ${sec.body.length} 字符，含 v${version} 功能与用法）`, { exitCode: 0, skipped: true, command: 'README.md' })
+  }
+  let pkg = {}
+  try { pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) } catch {}
+  const desc = pkg.description || project.notes || project.name
+  const features = extractReadmeFeatures(readme).slice(0, 12)
+  const usage = extractReadmeUsage(readme)
+  const repoUrl = project.remote || (pkg.repository && typeof pkg.repository === 'string' ? pkg.repository.replace(/^git\+/, '').replace(/\.git$/, '') : '')
+  const card = buildAiCardSection({
+    name: project.name, repoUrl, desc, version,
+    features: features.length ? features : [desc],
+    usage: usage.length ? usage : ['按 README 的说明安装项目，再按说明完成输入与操作。'],
+  })
+  let next = insertAiCardIntoReadme(readme, card)
+  if (!readme.trim()) next = `# ${project.name}\n\n${desc ? desc + '\n\n' : ''}${card.trimEnd()}\n`
+  if (!next || next === readme) return ev('ai-card：无法更新 README 的 AI 卡片', { exitCode: 1, command: 'README.md' })
+  let pushed = ''
+  if (!remote) {
+    writeFileSync(rdPath, next, 'utf8')
+    try {
+      runCmd('git', ['-C', root, 'add', 'README.md'], root)
+      const r = runCmd('git', ['-c', 'user.name=dsh-project-steward', '-c', 'user.email=steward@localhost', '-C', root, 'commit', '-m', `docs: AI 卡片自动更新到 v${version}`], root)
+      pushed = `本机已提交（${r.code === 0 ? '成功' : '失败'}），由 github-push 步骤推送`
+    } catch { pushed = '本机提交失败' }
+  } else {
+    const repo = githubRepoFor(project, root)
+    if (repo && token) {
+      try {
+        const cur = await ghApi(fetchImpl, token, `/repos/${repo.owner}/${repo.repo}/contents/README.md`)
+        const body = { message: `docs: AI 卡片自动更新到 v${version}`, content: Buffer.from(next, 'utf8').toString('base64') }
+        if (cur.ok && cur.json?.sha) body.sha = cur.json.sha
+        const put = await ghApi(fetchImpl, token, `/repos/${repo.owner}/${repo.repo}/contents/README.md`, { method: 'PUT', body })
+        if (!put.ok) throw new Error(`PUT README.md HTTP ${put.status}`)
+        pushed = 'GitHub 已提交'
+      } catch (e) { pushed = 'GitHub 提交失败：' + String(e.message || e) }
+    } else pushed = '无 GitHub 凭据，仅写入发布快照'
+  }
+  return ev(`ai-card：已自动${sec ? '更新' : '写入'} AI 卡片（v${version}，${features.length || 1} 项功能 + 使用说明）；${pushed}`, { exitCode: 0, command: 'README.md', updated: true })
 }
 
 // 一键部署工作流的第一步：确保当前版本的"版本更新说明"写在 CHANGELOG.md / README.md。
@@ -359,6 +410,9 @@ export async function executePublish(action, { project, run, channel, dryRun = t
   }
   if (action === 'release-notes') {
     return ensureReleaseNotes({ project, run, root, io, fetchImpl, token: resolveGhToken(io), runCmd, remote })
+  }
+  if (action === 'ai-card') {
+    return ensureAiCard({ project, run, root, fetchImpl, token: resolveGhToken(io), runCmd, remote })
   }
   // 其它动作（itch/docker/web）：需要对应平台凭据，当前保持 dry-run 替代
   return ev(`${meta.label}：真实执行待凭据接入（当前 dry-run 替代）`, { exitCode: 0, dryRun: true })

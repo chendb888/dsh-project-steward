@@ -631,6 +631,8 @@ window.__ModuleLoader__.load({
       const [msg, setMsg] = useState('')
       const [pending, setPending] = useState(null)
       const [editing, setEditing] = useState(null)
+      const [ai, setAi] = useState(null)
+      const [aiOpen, setAiOpen] = useState(false)
       const load = async (projectId, lim) => {
         if (!projectId) { setInfo(null); return }
         try {
@@ -641,6 +643,14 @@ window.__ModuleLoader__.load({
       useEffect(() => { if (!pid && list.length) setPid(list[0].id) }, [list])
       useEffect(() => { if (initialPid) setPid(initialPid) }, [initialPid])
       useEffect(() => { load(pid, limit) }, [pid, limit])
+      const loadAi = async (projectId) => {
+        if (!projectId) { setAi(null); return }
+        try {
+          const j = await api('/project-steward/api/ai-card?projectId=' + encodeURIComponent(projectId))
+          setAi(j && j.result ? j.result : null)
+        } catch {}
+      }
+      useEffect(() => { setAiOpen(false); loadAi(pid) }, [pid])
       const fill = async (version) => {
         try {
           const j = await post('/project-steward/api/versions/notes', { projectId: pid, version })
@@ -663,6 +673,14 @@ window.__ModuleLoader__.load({
       return h('div', null,
         h('div', { style: T.panel },
           h('div', { style: T.panelTitle }, '🧬 版本管理与回滚', h('span', { style: { fontSize: '11px', color: sub, marginLeft: 'auto' } }, '跨版本回滚：npm latest / GitHub Latest Release 切回所选版本')),
+          h('div', { style: { border: '1px solid ' + border, borderRadius: '10px', padding: '8px 12px', marginBottom: '10px', background: layer2 } },
+            h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
+              h('span', { style: { fontWeight: 700, fontSize: '12px' } }, '🧠 AI 卡片（功能说明 · 写在项目介绍 README 里）'),
+              ai && ai.ready && ai.includesCurrentVersion ? h('span', { style: { ...T.badge, background: 'rgba(34,160,107,.15)', color: C.listed } }, '已就绪 · 含 v' + ai.version) : h('span', { style: { ...T.badge, background: 'rgba(245,166,35,.15)', color: C.reviewing } }, '待完善'),
+              h('span', { style: { ...T.btnGhost, marginLeft: 'auto', padding: '2px 10px' }, onClick: () => loadAi(pid) }, '🔄 检查')),
+            !ai || !ai.card ? h('div', { style: { fontSize: '11px', color: sub, marginTop: '6px' } }, '尚未在 README 找到 AI 卡片；发布版本时 AI 会自动生成/更新（含全部功能 + 如何使用 + 当前版本号）。')
+              : h('div', { style: { fontSize: '11px', color: sub, whiteSpace: 'pre-wrap', lineHeight: 1.6, marginTop: '6px', maxHeight: aiOpen ? '420px' : '84px', overflowY: 'auto' } }, ai.card),
+            ai && ai.card ? h('span', { style: { ...T.btnGhost, padding: '2px 10px', marginTop: '6px', display: 'inline-block' }, onClick: () => setAiOpen(!aiOpen) }, aiOpen ? '收起' : '展开全部 / 检查内容') : null),
           h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', marginBottom: '10px' } },
             h('select', { style: { ...T.select, minWidth: '220px' }, value: pid, onChange: e => setPid(e.target.value) }, list.map(p => h('option', { key: p.id, value: p.id }, p.name))),
             h('span', { style: { fontSize: '12px', color: sub } }, '展示：'),
@@ -699,68 +717,6 @@ window.__ModuleLoader__.load({
                 else setMsg('保存失败：' + (j.error?.message || '未知错误'))
               } catch (e) { setMsg('保存失败：' + String(e)) }
             } }, '保存')))) : null)
-    }
-
-    // ---- AI 卡片（功能说明 / 类似 /help）----
-    function AICardPage({ data, reload }) {
-      const list = data.projects || []
-      const [pid, setPid] = useState('')
-      const [card, setCard] = useState('')
-      const [version, setVersion] = useState('')
-      const [proj, setProj] = useState(null)
-      const [busy, setBusy] = useState(false)
-      const [msg, setMsg] = useState('')
-      const load = async (id) => {
-        if (!id) { setProj(null); setCard(''); setVersion(''); return }
-        try {
-          const j = await api('/project-steward/api/ai-card?projectId=' + encodeURIComponent(id))
-          const r = (j && j.result) || {}
-          setProj({ name: r.name, version: r.version, source: r.source, includesCurrentVersion: r.includesCurrentVersion, ready: r.ready })
-          setCard(r.card || '')
-          setVersion(r.version || '')
-        } catch {}
-      }
-      useEffect(() => { if (!pid && list.length) setPid(list[0].id) }, [list])
-      useEffect(() => { load(pid) }, [pid])
-      const gen = async () => {
-        setBusy(true); setMsg('')
-        try {
-          const j = await post('/project-steward/api/ai-card/template', { projectId: pid })
-          if (j.ok) { setCard(j.result.card); setMsg('已按 README 生成「AI 卡片」章节模板（请补全「如何使用」的入口说明，然后写入项目 README）') }
-          else setMsg('生成失败：' + (j.error?.message || ''))
-        } catch (e) { setMsg('生成失败：' + String(e)) } finally { setBusy(false) }
-      }
-      const copy = async () => {
-        try { await navigator.clipboard.writeText(card); setMsg('已复制到剪贴板，请粘贴到项目 README 的「## AI 卡片（AI Usage Card）」章节') } catch { setMsg('复制失败，请手动选择文本复制') }
-      }
-      const save = async () => {
-        if (!card.trim()) { setMsg('内容不能为空'); return }
-        setBusy(true); setMsg('')
-        try {
-          const j = await post('/project-steward/api/ai-card', { projectId: pid, card, version })
-          if (j.ok) { setMsg('已保存台账副本（AI 读取仍优先 README 里的 AI 卡片；发布前门禁检查 README）'); await load(pid); if (reload) await reload() }
-          else setMsg('保存失败：' + (j.error?.message || ''))
-        } catch (e) { setMsg('保存失败：' + String(e)) } finally { setBusy(false) }
-      }
-      const status = proj
-        ? (proj.source === 'readme'
-            ? ('README 已有 AI 卡片' + (proj.includesCurrentVersion ? '（含当前版本 v' + proj.version + '）' : '（未包含当前版本 v' + proj.version + '，发布前需更新）'))
-            : (proj.source === 'ledger' ? 'README 缺少 AI 卡片（仅台账有副本）——发布前门禁会阻断' : 'README 缺少 AI 卡片——发布前门禁会阻断'))
-        : ''
-      return h('div', { style: T.panel },
-        h('div', { style: T.panelTitle }, '🧠 AI 卡片（功能说明）', h('span', { style: { fontSize: '11px', color: sub, marginLeft: 'auto' } }, '属于项目介绍：写在 README 里 · 供 AI 读取教用户使用（类似 /help）')),
-        h('div', { style: { fontSize: '11px', color: sub, marginBottom: '10px' } }, '每个上架项目的介绍（README）必须包含「## AI 卡片（AI Usage Card）」章节：列出全部功能、每个功能如何使用、不会用时怎么办，并写上当前版本号。发布前门禁 ai-card 会检查 README；用户说「不会用」时 AI（工具 steward_ai_card）会读取该卡片来教学。'),
-        h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', marginBottom: '10px' } },
-          h('select', { style: { ...T.select, minWidth: '220px' }, value: pid, onChange: e => setPid(e.target.value) }, list.map(p => h('option', { key: p.id, value: p.id }, p.name))),
-          h('span', { style: { ...T.badge, background: proj && proj.source === 'readme' && proj.includesCurrentVersion ? 'rgba(34,160,107,.15)' : 'rgba(245,166,35,.15)', color: proj && proj.source === 'readme' && proj.includesCurrentVersion ? C.listed : C.reviewing } }, proj && proj.source === 'readme' && proj.includesCurrentVersion ? '已就绪' : '待完善'),
-          h('span', { style: { ...T.btnGhost, marginLeft: 'auto' }, onClick: busy ? undefined : gen }, '✨ 生成模板')),
-        msg ? h('div', { style: { fontSize: '12px', color: sub, marginBottom: '8px', whiteSpace: 'pre-wrap' } }, msg) : null,
-        h('div', { style: { fontSize: '11px', color: sub, marginBottom: '6px' } }, status),
-        h('textarea', { style: { width: '100%', boxSizing: 'border-box', minHeight: '340px', background: bg, color: text, border: '1px solid ' + border, borderRadius: '8px', padding: '10px 12px', fontSize: '12px', fontFamily: 'ui-monospace,Consolas,monospace', lineHeight: 1.6 }, value: card, onChange: e => setCard(e.target.value), placeholder: '这里显示 README 里的 AI 卡片；点「✨ 生成模板」可按 README 功能与使用章节生成一段，再写入项目 README。' }),
-        h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', marginTop: '10px' } },
-          h('span', { style: { fontSize: '11px', color: sub } }, '步骤：生成/编辑 → 写入项目 README（含当前版本号）→ 保存 → 发布'),
-          h('span', { style: { ...T.btnGhost, marginLeft: 'auto' }, onClick: copy }, '📋 复制'),
-          h('span', { style: { ...T.btn, opacity: busy ? 0.6 : 1 }, onClick: busy ? undefined : save }, busy ? '保存中…' : '💾 保存台账副本')))
     }
 
     // ---- 主页面 ----
@@ -903,8 +859,8 @@ window.__ModuleLoader__.load({
       const [search, setSearch] = useState('')
       const [collectBusy, setCollectBusy] = useState(false)
       const refreshCollect = async () => { setCollectBusy(true); try { await post('/project-steward/api/collect', {}); await reload() } finally { setCollectBusy(false) } }
-      const NAV = [['dashboard', '🏬', '店铺概况'], ['products', '🛒', '商品货架'], ['versions', '🧬', '版本管理'], ['ai-card', '🧠', 'AI 卡片'], ['market', '📊', '市场情报'], ['website', '🌐', '个人网站'], ['channels', '🔌', '发布渠道'], ['settings', '⚙️', '设置']]
-      const titles = { dashboard: '店铺概况', products: '商品货架', versions: '版本管理', 'ai-card': 'AI 卡片', market: '市场情报', website: '个人网站', channels: '发布渠道', settings: '设置' }
+      const NAV = [['dashboard', '🏬', '店铺概况'], ['products', '🛒', '商品货架'], ['versions', '🧬', '版本管理'], ['market', '📊', '市场情报'], ['website', '🌐', '个人网站'], ['channels', '🔌', '发布渠道'], ['settings', '⚙️', '设置']]
+      const titles = { dashboard: '店铺概况', products: '商品货架', versions: '版本管理', market: '市场情报', website: '个人网站', channels: '发布渠道', settings: '设置' }
       // The store already renders Chinese copy. Browser translation can replace React's text nodes before metrics arrive.
       return h('div', { style: T.app, lang: 'zh-CN', translate: 'no', className: 'notranslate' },
         h('div', { style: T.side },
@@ -917,7 +873,6 @@ window.__ModuleLoader__.load({
             page === 'dashboard' ? h(Dashboard, { data, goShelf: () => setPage('products'), goVersions: (pid) => { if (pid) setVersionPid(pid); setPage('versions') } }) :
             page === 'products' ? h(ProductsPage, { data, onOpen: setOpen, query: search }) :
             page === 'versions' ? h(VersionPage, { data, reload, initialPid: versionPid }) :
-            page === 'ai-card' ? h(AICardPage, { data, reload }) :
             page === 'market' ? h(MarketPage, { data, reload }) :
             page === 'website' ? h(WebsitePage) :
             page === 'settings' ? h(SettingsPage, { data }) : h(ChannelsPage, { data }))),
