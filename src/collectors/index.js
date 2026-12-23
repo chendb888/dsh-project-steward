@@ -127,13 +127,36 @@ export const adapters = {
       // 市场索引缓存 6h（大文件，避免每次采集重复下载）
       let list = (!injected && _marketIdx.list && Date.now() - _marketIdx.at < 6 * 3600e3) ? _marketIdx.list : null
       if (!list) {
-        try { const r = await f('https://awesome-dsh-plugin.com/plugins.json'); const j = await r.json(); const idx = j.plugins || j; list = Array.isArray(idx) ? idx : Object.values(idx || {}); if (!injected) _marketIdx = { at: Date.now(), list } } catch { list = injected ? [] : (_marketIdx.list || []) }
+        // 官方市场索引 22MB，偶发超时/网络失败：重试 3 次；仍失败时用过期缓存，无缓存则跳过写入（不能用 0 覆盖已有真实数据）
+        let lastErr = null
+        for (let attempt = 0; attempt < 3 && !list; attempt++) {
+          try {
+            const r = await f('https://awesome-dsh-plugin.com/plugins.json')
+            if (r && r.ok === false) throw new Error('HTTP ' + r.status)
+            const j = await r.json()
+            const idx = j.plugins || j
+            const arr = Array.isArray(idx) ? idx : Object.values(idx || {})
+            if (!arr.length) throw new Error('市场索引为空')
+            list = arr
+            if (!injected) _marketIdx = { at: Date.now(), list }
+          } catch (e) {
+            lastErr = e
+            if (attempt < 2) await new Promise(res => setTimeout(res, io.marketRetryDelayMs ?? 4000))
+          }
+        }
+        if (!list) {
+          if (injected) return { metrics: {}, comments: [], payments: [] }
+          list = _marketIdx.list || null
+          if (!list) return { metrics: {}, comments: [], payments: [] }
+        }
       }
       for (const l of listings) {
         const pkg = l.pkgName || l.name || ''
         const short = pkg.split('/').pop()
         if (!short) { metrics[l.id] = { downloads: 0, stars: 0, marketDownloads: 0 }; continue }
         const e = list.find(x => x.npm === pkg || (x.name || '').includes(short))
+        // 索引里找不到该项目（或官方暂无统计）时不写 0，保留上一次有效数据
+        if (!e) continue
         // DSH 市场：按用户要求作为独立渠道统计 —— 官方市场的统计快照写入 downloads 并计入下载合计
         const dayMs = (d, withTime) => { try { return d ? (withTime ? Date.parse(d) : Date.parse(String(d).slice(0, 10) + 'T00:00:00Z')) || 0 : 0 } catch { return 0 } }
         const md = e?.downloads || 0

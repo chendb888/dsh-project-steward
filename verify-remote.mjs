@@ -212,6 +212,8 @@ const marketRes = await collectors['plugin-market'].fetch([{ id: 'lst-m', pkgNam
 check('DSH市场采集：官方市场下载计入 downloads', marketRes.metrics['lst-m'].downloads === 1247 && marketRes.metrics['lst-m'].marketDownloads === 1247)
 const fbRes = await collectors['plugin-market'].fetch([{ id: 'lst-f', pkgName: 'x-fallback-pkg' }], null, { fetch: async (url) => ({ json: async () => String(url).includes('awesome-dsh-plugin.com') ? ({ plugins: [{ name: 'x-fallback-pkg', npm: null, downloads: null }] }) : ({ downloads: 4321 }) }) })
 check('DSH市场官方未出数时记 0（不复制 npm 下载）', fbRes.metrics['lst-f'].downloads === 0 && fbRes.metrics['lst-f'].marketDownloads === 0)
+const failRes = await collectors['plugin-market'].fetch([{ id: 'lst-x', pkgName: '@chendb888/dsh-project-steward' }], null, { marketRetryDelayMs: 1, fetch: async () => { throw new Error('fetch failed') } })
+check('DSH市场索引抓取失败时跳过写入（不用 0 覆盖已有数据）', !failRes.metrics['lst-x'])
 
 // 11. 一键部署全市场（deployAll）：本地项目 + 注入 IO，不上外网/不真发布
 const workD = join(tmpdir(), `steward-deploy-${Date.now()}`)
