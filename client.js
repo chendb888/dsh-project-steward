@@ -93,16 +93,17 @@ window.__ModuleLoader__.load({
     async function post(path, body) { const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }); return r.json() }
 
     function useData() {
-      const [data, setData] = useState({ projects: null, channels: [], summary: null, overview: null, gaps: [] })
+      const [data, setData] = useState({ projects: null, channels: [], summary: null, overview: null, gaps: [], trend: null })
       const reload = useCallback(async () => {
         try {
-          const [pj, sum, ov, gaps] = await Promise.all([api('/project-steward/api/projects'), api('/project-steward/api/summary'), api('/project-steward/api/overview'), api('/project-steward/api/market/gaps')])
+          const [pj, sum, ov, gaps, tr] = await Promise.all([api('/project-steward/api/projects'), api('/project-steward/api/summary'), api('/project-steward/api/overview'), api('/project-steward/api/market/gaps'), api('/project-steward/api/trend?days=7')])
           setData(previous => ({
             projects: Array.isArray(pj.projects) ? pj.projects : previous.projects,
             channels: Array.isArray(pj.channels) ? pj.channels : previous.channels,
             summary: Array.isArray(sum.perProject) ? sum : previous.summary,
             overview: ov.counts || Array.isArray(ov.anomalies) ? ov : previous.overview,
             gaps: Array.isArray(gaps.gaps) ? gaps.gaps : previous.gaps,
+            trend: Array.isArray(tr.series) ? tr : previous.trend,
           }))
         } catch {}
       }, [])
@@ -238,6 +239,102 @@ window.__ModuleLoader__.load({
       return { listed, listedListings }
     }
 
+    // ---- 近 7 天数据与增长曲线 ----
+    function TrendPanel({ trend }) {
+      const [metric, setMetric] = useState('downloads')
+      const [mode, setMode] = useState('daily')
+      const [pid, setPid] = useState('all')
+      const METRICS = [
+        ['downloads', '下载合计', BRAND],
+        ['npm', 'npm', '#5b6cff'],
+        ['npmmirror', 'npmmirror', '#22a06b'],
+        ['market', 'DSH市场', '#f5a623'],
+        ['views', '浏览', '#0ea5e9'],
+        ['clones', '克隆', '#a855f7'],
+      ]
+      const title = '📈 近 7 天数据与增长曲线'
+      if (!trend || !Array.isArray(trend.series) || !trend.series.length) {
+        return h('div', { style: T.panel }, h('div', { style: T.panelTitle }, title), h('div', { style: { fontSize: '12px', color: sub } }, '暂无近 7 天数据'))
+      }
+      const proj = pid === 'all' ? null : (trend.perProject || []).find(p => p.projectId === pid)
+      const series = (proj ? proj.series : trend.series) || []
+      const sel = METRICS.find(m => m[0] === metric) || METRICS[0]
+      const sums = proj ? proj.sums : { downloads: trend.summary.downloads7, npm: trend.summary.npm, npmmirror: trend.summary.npmmirror, market: trend.summary.market, views: trend.summary.views, clones: trend.summary.clones }
+      const prevSums = proj ? proj.previous : trend.previous
+      const curVal = Number(sums[metric]) || 0
+      const prevVal = Number((prevSums || {})[metric]) || 0
+      const raw = series.map(r => Number(r[metric]) || 0)
+      const values = mode === 'sum' ? raw.reduce((acc, v) => { acc.push((acc.length ? acc[acc.length - 1] : 0) + v); return acc }, []) : raw
+      const labels = series.map(r => String(r.date).slice(5))
+      const maxV = Math.max(...values, 1)
+      const W = 720, H = 220, padL = 46, padR = 16, padT = 18, padB = 28
+      const iw = W - padL - padR, ih = H - padT - padB
+      const pts = values.map((v, i) => [padL + (values.length > 1 ? (iw * i) / (values.length - 1) : iw / 2), padT + ih - (v / maxV) * ih])
+      const line = pts.length < 2 ? '' : pts.reduce((d, p, i) => {
+        if (i === 0) return 'M ' + p[0] + ' ' + p[1]
+        const p0 = pts[i - 2] || p, p1 = pts[i - 1], p2 = p, p3 = pts[i + 1] || p
+        const c1x = p1[0] + (p2[0] - p0[0]) / 6, c1y = p1[1] + (p2[1] - p0[1]) / 6
+        const c2x = p2[0] - (p3[0] - p1[0]) / 6, c2y = p2[1] - (p3[1] - p1[1]) / 6
+        return d + ' C ' + c1x + ' ' + c1y + ', ' + c2x + ' ' + c2y + ', ' + p2[0] + ' ' + p2[1]
+      }, '')
+      const baseY = padT + ih
+      const area = line ? line + ' L ' + pts[pts.length - 1][0] + ' ' + baseY + ' L ' + pts[0][0] + ' ' + baseY + ' Z' : ''
+      const fmtV = v => v >= 10000 ? (v / 10000).toFixed(1) + 'w' : v >= 1000 ? (v / 1000).toFixed(1) + 'k' : String(v)
+      const grid = [0, 0.25, 0.5, 0.75, 1].map(t => {
+        const y = padT + ih - t * ih
+        return h('g', { key: t },
+          h('line', { x1: padL, y1: y, x2: padL + iw, y2: y, stroke: border, strokeWidth: 1, strokeDasharray: t === 0 ? undefined : '3 3' }),
+          h('text', { x: padL - 6, y: y + 3, textAnchor: 'end', fontSize: 10, fill: sub }, fmtV(Math.round(maxV * t))))
+      })
+      const chart = h('svg', { viewBox: '0 0 ' + W + ' ' + H, style: { width: '100%', height: 'auto', display: 'block' } },
+        grid,
+        area ? h('path', { d: area, fill: sel[2] + '22', stroke: 'none' }) : null,
+        line ? h('path', { d: line, fill: 'none', stroke: sel[2], strokeWidth: 2.5, strokeLinecap: 'round', strokeLinejoin: 'round' }) : null,
+        pts.map((p, i) => h('g', { key: i },
+          h('circle', { cx: p[0], cy: p[1], r: 3.5, fill: '#fff', stroke: sel[2], strokeWidth: 2 }),
+          h('text', { x: p[0], y: p[1] - 8, textAnchor: 'middle', fontSize: 10, fontWeight: 700, fill: sel[2] }, fmtV(values[i])),
+          h('text', { x: p[0], y: H - 8, textAnchor: 'middle', fontSize: 10, fill: sub }, labels[i]))))
+      const peakVal = Math.max(...raw)
+      const peakIdx = raw.indexOf(peakVal)
+      const growthText = prevVal > 0 ? ((curVal - prevVal) >= 0 ? '+' : '') + (((curVal - prevVal) / prevVal) * 100).toFixed(1) + '%' : (curVal > 0 ? '新增' : '0%')
+      const card = (label, value, note, color) => h('div', { key: label, style: { ...T.stat, flex: '1', minWidth: '140px' } },
+        h('div', { style: T.statLabel }, label),
+        h('div', { style: { ...T.statNum, color: color || text } }, value),
+        note ? h('div', { style: { fontSize: '10px', color: sub, marginTop: '3px' } }, note) : null)
+      const tableSum = k => series.reduce((a, r) => a + (Number(r[k]) || 0), 0)
+      const tdCell = (v, left, style) => h('td', { style: { ...T.td, padding: '6px 8px', textAlign: left ? 'left' : 'right', ...(style || {}) } }, v)
+      return h('div', { style: T.panel },
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '10px' } },
+          h('div', { style: T.panelTitle }, title),
+          h('span', { style: { fontSize: '11px', color: sub } }, '近 ' + trend.days + ' 天（' + trend.start + ' ~ ' + trend.end + '）'),
+          h('select', { style: { ...T.select, marginLeft: 'auto', minWidth: '170px' }, value: pid, onChange: e => setPid(e.target.value) },
+            h('option', { value: 'all' }, '全部项目（合计）'),
+            (trend.perProject || []).map(p => h('option', { key: p.projectId, value: p.projectId }, p.name)))),
+        h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', marginBottom: '10px' } },
+          METRICS.map(m => h('span', { key: m[0], style: { ...T.btnGhost, padding: '3px 10px', cursor: 'pointer', ...(metric === m[0] ? { borderColor: BRAND, color: BRAND } : {}) }, onClick: () => setMetric(m[0]) }, m[1])),
+          h('label', { style: { marginLeft: 'auto', fontSize: '11px', color: sub, display: 'flex', gap: '4px', alignItems: 'center', cursor: 'pointer' } },
+            h('input', { type: 'checkbox', checked: mode === 'sum', onChange: e => setMode(e.target.checked ? 'sum' : 'daily') }), '累计曲线')),
+        h('div', { style: { display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '12px' } },
+          card('近 7 天' + sel[1], count(curVal), '', sel[2]),
+          card('日均', count(Math.round(curVal / (series.length || 1))), '', sel[2]),
+          card('峰值日', peakVal > 0 ? labels[peakIdx] + ' · ' + count(peakVal) : '0', '', sel[2]),
+          card('较前 7 天', growthText, prevVal > 0 ? '前 7 天 ' + count(prevVal) : '前期无数据', curVal >= prevVal ? C.listed : C.rejected)),
+        h('div', { style: { border: '1px solid ' + border, borderRadius: '10px', padding: '8px 8px 4px', background: layer2, marginBottom: '12px' } }, chart),
+        h('div', { style: { border: '1px solid ' + border, borderRadius: '10px', overflow: 'auto' } },
+          h('table', { style: { ...T.table, minWidth: '640px' } },
+            h('thead', null, h('tr', null, cols.map((x, i) => h('th', { key: x, style: { ...T.th, textAlign: i === 0 ? 'left' : 'right', fontSize: '11px' } }, x)))),
+            h('tbody', null, series.map(r => h('tr', { key: r.date },
+              tdCell(r.date, true),
+              tdCell(count(r.downloads), false, { fontWeight: 700, color: BRAND }),
+              tdCell(count(r.npm)), tdCell(count(r.npmmirror)), tdCell(count(r.market)),
+              tdCell(count(r.views)), tdCell(count(r.clones)), tdCell(count(r.comments))))),
+            h('tfoot', null, h('tr', null,
+              tdCell('合计', true, { fontWeight: 700 }),
+              ['downloads', 'npm', 'npmmirror', 'market', 'views', 'clones', 'comments'].map(k => tdCell(count(tableSum(k)), false, { fontWeight: 700, color: k === 'downloads' ? BRAND : text })))))),
+        h('div', { style: { fontSize: '10.5px', color: sub, marginTop: '8px', lineHeight: 1.7 } },
+          '每日新增：npm / npmmirror 来自官方 range 数据（失败时回退台账「昨日」值）；DSH市场 = npm + npmmirror 同日之和；GitHub 浏览/克隆为每日新增；留言为当日累计快照。切换指标查看各渠道曲线，勾选「累计曲线」查看累计增长。'))
+    }
+
     function Dashboard({ data, goShelf, goVersions }) {
       const metric = (field, channelField) => dashboardMetric(data.summary, field, channelField)
       const ov = data.overview || {}
@@ -265,6 +362,7 @@ window.__ModuleLoader__.load({
             : h('div', { style: { ...T.statNum, color: s.color } }, s.value),
           s.note ? h('div', { style: { fontSize: '10px', color: sub, marginTop: '3px' } }, s.note) : null))),
         h(BreakdownPanel, { summary: data.summary, projects: data.projects, channels: data.channels }),
+        h(TrendPanel, { trend: data.trend }),
         h('div', { style: T.panel }, h('div', { style: T.panelTitle }, '🧬 版本管理', h('span', { style: { ...T.btnGhost, marginLeft: 'auto', padding: '4px 12px' }, onClick: () => goVersions() }, '查看全部版本 / 回滚 →')),
           h('div', { style: { maxHeight: '280px', overflowY: 'auto' } }, (data.projects || []).map(p => h('div', { key: p.id, style: { display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 6px', borderBottom: '1px solid ' + border, cursor: 'pointer', fontSize: '12px' }, onClick: () => goVersions(p.id) },
             h('span', { style: { fontWeight: 600 } }, p.name),

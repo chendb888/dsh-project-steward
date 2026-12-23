@@ -528,6 +528,124 @@ export class StewardService {
     return { totals, perProject }
   }
 
+  // 近 N 天（默认 7 天）每日新增数据：npm / npmmirror 每日下载（range API，失败用台账记录回退）、
+  // DSH市场 = npm + npmmirror（同口径），GitHub 每日浏览/克隆（traffic API，需 token）与留言累计快照。
+  // 结果缓存在内存 10 分钟（采集或重启后刷新）。
+  async statsTrend({ days = 7 } = {}) {
+    const n = Math.max(1, Math.min(30, Number(days) || 7))
+    const isoDay = d => d.toISOString().slice(0, 10)
+    const addDays = (s, delta) => { const d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + delta); return isoDay(d) }
+    const todayUTC = isoDay(new Date())
+    const end = addDays(todayUTC, -1) // npm / npmmirror 统计约 1 天延迟，窗口截至昨天（UTC）
+    const start = addDays(end, -(n - 1))
+    const dates = []
+    for (let i = 0; i < n; i++) dates.push(addDays(start, i))
+    const prevDates = []
+    for (let i = n; i >= 1; i--) prevDates.push(addDays(start, -i))
+    const fetchStart = addDays(start, -n) // 多取前 N 天用于「较前 N 天」环比
+    const cached = this._trendCache
+    if (cached && cached.end === end && cached.days === n && cached.start === start && Date.now() - cached.at < 10 * 60e3) return cached.data
+
+    const fetchImpl = this.pipeline.publishIo?.fetch || globalThis.fetch
+    const token = (this.pipeline.publishIo && Object.prototype.hasOwnProperty.call(this.pipeline.publishIo, 'ghToken'))
+      ? (this.pipeline.publishIo.ghToken || null)
+      : ((process.env.GITHUB_TOKEN || process.env.GH_TOKEN) || defaultGhToken())
+    const n0 = v => (Number.isFinite(Number(v)) ? Number(v) : 0)
+    const fetchRange = async (url) => {
+      const r = await fetchImpl(url, { headers: { 'User-Agent': 'dsh-project-steward' }, signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(15000) : undefined })
+      if (r && r.ok === false) throw new Error('HTTP ' + r.status)
+      const j = await r.json()
+      const map = {}
+      for (const d of (j.downloads || j.views || j.clones || [])) {
+        const day = String(d.day || d.timestamp || '').slice(0, 10)
+        if (day) map[day] = n0(d.downloads ?? d.count ?? 0)
+      }
+      return map
+    }
+    const fetchTraffic = async (repo, kind) => {
+      const r = await fetchImpl(`https://api.github.com/repos/${repo.owner}/${repo.repo}/traffic/${kind}`, { headers: { 'User-Agent': 'dsh-project-steward', Accept: 'application/vnd.github+json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(15000) : undefined })
+      if (r && r.ok === false) throw new Error('HTTP ' + r.status)
+      const j = await r.json()
+      const map = {}
+      for (const d of (kind === 'views' ? j.views : j.clones) || []) {
+        const day = String(d.timestamp || d.day || '').slice(0, 10)
+        if (day) map[day] = n0(d.count ?? d.downloads ?? 0)
+      }
+      return map
+    }
+    const channels = this.store.list('channels')
+    const catOf = id => (channels.find(c => c.id === id) || {}).category || ''
+
+    const perProject = await Promise.all(this.registry.list().map(async p => {
+      const pkg = this._pkgNameOf(p)
+      const repo = githubRepoFor(p, p.rootPath)
+      const [npmRes, mirRes, viewsRes, clonesRes] = await Promise.allSettled([
+        pkg ? fetchRange(`https://api.npmjs.org/downloads/range/${fetchStart}:${end}/${encodeURIComponent(pkg)}`) : Promise.reject(new Error('no-pkg')),
+        pkg ? fetchRange(`https://registry.npmmirror.com/downloads/range/${fetchStart}:${end}/${encodeURIComponent(pkg)}`) : Promise.reject(new Error('no-pkg')),
+        (repo && token) ? fetchTraffic(repo, 'views') : Promise.reject(new Error('no-repo-token')),
+        (repo && token) ? fetchTraffic(repo, 'clones') : Promise.reject(new Error('no-repo-token')),
+      ])
+      // 台账回退：历史行里的昨日值（npm / npmmirror / GitHub）
+      const ledger = { npm: {}, mirror: {}, views: {}, clones: {}, comments: {} }
+      for (const r of this.store.list('metrics').filter(m => m.projectId === p.id)) {
+        const cat = catOf(r.channelId)
+        const x = r.metrics || {}
+        if (cat === 'npm-registry' && Number.isFinite(x.downloadsYesterday)) {
+          const day = x.downloadsLastDayMs ? isoDay(new Date(x.downloadsLastDayMs)) : addDays(r.date, -1)
+          ledger.npm[day] = n0(x.downloadsYesterday)
+        } else if (cat === 'mirror' && Number.isFinite(x.downloadsYesterday)) {
+          const day = x.downloadsLastDayMs ? isoDay(new Date(x.downloadsLastDayMs)) : addDays(r.date, -1)
+          ledger.mirror[day] = n0(x.downloadsYesterday)
+        } else if (cat === 'source-repo') {
+          if (Number.isFinite(x.viewsYesterday)) ledger.views[addDays(r.date, -1)] = n0(x.viewsYesterday)
+          if (Number.isFinite(x.clonesYesterday)) ledger.clones[addDays(r.date, -1)] = n0(x.clonesYesterday)
+          if (Number.isFinite(x.comments)) ledger.comments[r.date] = n0(x.comments)
+        }
+      }
+      const npmMap = npmRes.status === 'fulfilled' ? npmRes.value : ledger.npm
+      const mirMap = mirRes.status === 'fulfilled' ? mirRes.value : ledger.mirror
+      const viewsMap = viewsRes.status === 'fulfilled' ? viewsRes.value : ledger.views
+      const clonesMap = clonesRes.status === 'fulfilled' ? clonesRes.value : ledger.clones
+      const cDays = Object.keys(ledger.comments).sort()
+      const commentFor = day => { let v = 0; for (const k of cDays) { if (k <= day) v = ledger.comments[k]; else break } return v }
+      const rowOf = day => {
+        const npm = n0(npmMap[day]), mirror = n0(mirMap[day]), market = npm + mirror
+        return { date: day, npm, npmmirror: mirror, market, downloads: npm + mirror + market, views: n0(viewsMap[day]), clones: n0(clonesMap[day]), comments: commentFor(day) }
+      }
+      const series = dates.map(rowOf)
+      const sumOf = (arr, k) => arr.reduce((a, r) => a + n0(r[k]), 0)
+      const sums = { downloads: sumOf(series, 'downloads'), npm: sumOf(series, 'npm'), npmmirror: sumOf(series, 'npmmirror'), market: sumOf(series, 'market'), views: sumOf(series, 'views'), clones: sumOf(series, 'clones') }
+      const prevSeries = prevDates.map(rowOf)
+      const previous = { downloads: sumOf(prevSeries, 'downloads'), npm: sumOf(prevSeries, 'npm'), npmmirror: sumOf(prevSeries, 'npmmirror'), market: sumOf(prevSeries, 'market'), views: sumOf(prevSeries, 'views'), clones: sumOf(prevSeries, 'clones') }
+      const growthPct = previous.downloads > 0 ? Math.round(((sums.downloads - previous.downloads) / previous.downloads) * 1000) / 10 : null
+      return {
+        projectId: p.id, name: p.name, series, sums, previous,
+        growthPct,
+        sources: { npm: npmRes.status === 'fulfilled' ? 'api' : 'ledger', npmmirror: mirRes.status === 'fulfilled' ? 'api' : 'ledger', github: (viewsRes.status === 'fulfilled' && clonesRes.status === 'fulfilled') ? 'api' : 'ledger' },
+      }
+    }))
+
+    const totalsSeries = dates.map((day, i) => {
+      const row = { date: day, npm: 0, npmmirror: 0, market: 0, downloads: 0, views: 0, clones: 0, comments: 0 }
+      for (const pp of perProject) for (const k of ['npm', 'npmmirror', 'market', 'downloads', 'views', 'clones', 'comments']) row[k] += n0(pp.series[i]?.[k])
+      return row
+    })
+    const sum = k => totalsSeries.reduce((a, r) => a + n0(r[k]), 0)
+    const previous = { downloads: 0, npm: 0, npmmirror: 0, market: 0, views: 0, clones: 0 }
+    for (const p of perProject) for (const k of Object.keys(previous)) previous[k] += n0(p.previous?.[k])
+    const peak = totalsSeries.reduce((best, r) => (r.downloads > (best?.downloads ?? -1) ? r : best), null)
+    const summary = {
+      downloads7: sum('downloads'), npm: sum('npm'), npmmirror: sum('npmmirror'), market: sum('market'), views: sum('views'), clones: sum('clones'),
+      previous7: previous.downloads,
+      growthPct: previous.downloads > 0 ? Math.round(((sum('downloads') - previous.downloads) / previous.downloads) * 1000) / 10 : null,
+      avg: Math.round((sum('downloads') / n) * 10) / 10,
+      peak: peak ? { date: peak.date, value: peak.downloads } : null,
+    }
+    const data = { days: n, start, end, dates, series: totalsSeries, summary, previous, perProject }
+    this._trendCache = { at: Date.now(), start, end, days: n, data }
+    return data
+  }
+
   _recentJournal(n) {
     try {
       const entries = this.store._readJournal()

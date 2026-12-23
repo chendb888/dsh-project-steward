@@ -3,6 +3,16 @@
 本文件记录 `@chendb888/dsh-project-steward`（项目管家）逐版本变更。
 格式参考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [SemVer](https://semver.org/)。
 
+## [0.2.13] - 2026-12-23
+
+### Added
+- **最近 7 天数据与增长曲线**：店铺概况新增「📈 近 7 天数据与增长曲线」面板：
+  - 每日新增数据：下载合计 / npm / npmmirror / DSH市场 / GitHub 浏览 / GitHub 克隆 / 留言（累计快照），含 7 天合计行与日期明细表。
+  - 增长曲线图：SVG 平滑曲线 + 面积图，可切换指标（下载合计 / npm / npmmirror / DSH市场 / 浏览 / 克隆），可勾选「累计曲线」查看累计增长。
+  - 汇总指标：近 7 天合计、日均、峰值日、较前 7 天环比；支持切换「全部项目（合计）」或单个项目。
+- 新接口 `GET /project-steward/api/trend?days=7`（`service.statsTrend`）：npm / npmmirror 通过官方 range API 取每日下载（失败时回退台账「昨日」值），DSH市场 = npm + npmmirror 同日之和（同口径），GitHub 浏览/克隆取 traffic API 每日新增；内存缓存 10 分钟，采集后自动失效。
+- 回归测试新增「近 7 天」5 项检查（窗口、range API 每日值、市场同口径、汇总、台账回退）。
+
 ## [0.2.12] - 2026-12-23
 
 ### Changed

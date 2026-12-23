@@ -41,6 +41,7 @@ export class Collector {
       const rs = await Promise.all(batch.map(c => this._collectChannel(c)))
       runs.push(...rs)
     }
+    try { this.service._trendCache = null } catch {}
     return runs
   }
 

@@ -306,6 +306,49 @@ rmSync(workD2, { recursive: true, force: true })
   check('竞品发现排除自己和自己的项目', comps.length === 2 && comps.every(c => /competitor/.test(c.name)) && !comps.some(c => /chendb888|dsh-project-steward|项目管家/.test(c.name)), comps.map(c => c.name).join(','))
 }
 
+// 12. 近 7 天数据与增长曲线：range API + 台账回退
+{
+  const iso = d => d.toISOString().slice(0, 10)
+  const addD = (s, n) => { const d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return iso(d) }
+  const end = addD(iso(new Date()), -1)
+  const start = addD(end, -6)
+  const dayList = [0, 1, 2, 3, 4, 5, 6].map(i => addD(start, i))
+  const dayList14 = [-7, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6].map(d => addD(start, d))
+  const workT = join(tmpdir(), `steward-trend-${Date.now()}`)
+  mkdirSync(workT, { recursive: true })
+  writeFileSync(join(workT, 'package.json'), JSON.stringify({ name: 'x-trend-pkg', version: '1.0.0' }))
+  const tDir = join(tmpdir(), `steward-trend-data-${Date.now()}`)
+  const svcT = new StewardService({ dataDir: tDir, dryRun: true, publishIo: { ghToken: '', fetch: async (url) => {
+    const u = String(url)
+    if (u.includes('api.npmjs.org/downloads/range')) return { ok: true, status: 200, json: async () => ({ downloads: dayList14.map((day, i) => ({ day, downloads: (i + 1) * 10 })) }) }
+    if (u.includes('registry.npmmirror.com/downloads/range')) return { ok: true, status: 200, json: async () => ({ downloads: dayList14.map((day, i) => ({ day, downloads: i + 1 })) }) }
+    return { ok: false, status: 404, json: async () => ({}) }
+  } }, io: { fetch: async () => ({ ok: false, status: 404, json: async () => ({}) }) } })
+  const pT = await svcT.registerProject({ name: 'x-trend-test', rootPath: workT, type: 'dsh-plugin', notes: '包名 @x-trend-pkg' }, 'verify')
+  const tr = await svcT.statsTrend({ days: 7 })
+  const last = tr.series[tr.series.length - 1]
+  check('近 7 天：窗口 7 天且截至昨日', tr.days === 7 && tr.dates.length === 7 && tr.end === end && tr.start === start, JSON.stringify({ start: tr.start, end: tr.end }))
+  check('近 7 天：npm / npmmirror 每日下载来自 range API', last.npm === 140 && last.npmmirror === 14 && last.downloads === 308, JSON.stringify(last))
+  check('近 7 天：DSH市场 = npm + npmmirror 同口径', last.market === 154 && tr.perProject[0].sources.npm === 'api' && tr.perProject[0].sources.npmmirror === 'api', JSON.stringify(tr.perProject[0].sources))
+  check('近 7 天：汇总（7 天下载合计 / 日均 / 峰值 / 环比）', tr.summary.downloads7 === 1694 && tr.summary.avg === 242 && tr.summary.peak && tr.summary.peak.value === 308 && tr.summary.growthPct === 175, JSON.stringify(tr.summary))
+  // 台账回退
+  const svcF = new StewardService({ dataDir: join(tmpdir(), `steward-trend-fb-${Date.now()}`), dryRun: true, publishIo: { ghToken: '', fetch: async () => { throw new Error('offline') } }, io: { fetch: async () => { throw new Error('offline') } } })
+  const workF = join(tmpdir(), `steward-trend-fb-work-${Date.now()}`)
+  mkdirSync(workF, { recursive: true })
+  writeFileSync(join(workF, 'package.json'), JSON.stringify({ name: 'x-trend-fb', version: '1.0.0' }))
+  const pF = await svcF.registerProject({ name: 'x-trend-fb', rootPath: workF, type: 'dsh-plugin', notes: '包名 @x-trend-fb' }, 'verify')
+  const cN = await svcF.listing.registerChannel({ name: 'npm', category: 'npm-registry' }, 'verify')
+  const cM = await svcF.listing.registerChannel({ name: 'npmmirror', category: 'mirror' }, 'verify')
+  const cG = await svcF.listing.registerChannel({ name: 'GitHub', category: 'source-repo' }, 'verify')
+  const collectDate = addD(end, 1)
+  await svcF.ops.addMetric({ projectId: pF.id, channelId: cN.id, date: collectDate, metrics: { downloads: 500, downloadsYesterday: 40, downloadsLastDayMs: Date.parse(end + 'T00:00:00Z') }, overwrite: true }, 'verify')
+  await svcF.ops.addMetric({ projectId: pF.id, channelId: cM.id, date: collectDate, metrics: { downloads: 100, downloadsYesterday: 5, downloadsLastDayMs: Date.parse(end + 'T00:00:00Z') }, overwrite: true }, 'verify')
+  await svcF.ops.addMetric({ projectId: pF.id, channelId: cG.id, date: collectDate, metrics: { downloads: 0, views: 9, viewsYesterday: 3, clones: 20, clonesYesterday: 2, comments: 4 }, overwrite: true }, 'verify')
+  const trF = await svcF.statsTrend({ days: 7 })
+  const lastF = trF.series[trF.series.length - 1]
+  check('近 7 天：API 失败时回退台账昨日值', lastF.npm === 40 && lastF.npmmirror === 5 && lastF.downloads === 90 && lastF.views === 3 && lastF.clones === 2 && trF.perProject[0].sources.npm === 'ledger', JSON.stringify(lastF))
+}
+
 rmSync(dataDir, { recursive: true, force: true })
 rmSync(dataDir2, { recursive: true, force: true })
 rmSync(dataDir3, { recursive: true, force: true })
