@@ -323,7 +323,7 @@ window.__ModuleLoader__.load({
         h('div', { style: { border: '1px solid ' + border, borderRadius: '10px', padding: '8px 8px 4px', background: layer2, marginBottom: '12px' } }, chart),
         h('div', { style: { border: '1px solid ' + border, borderRadius: '10px', overflow: 'auto' } },
           h('table', { style: { ...T.table, minWidth: '640px' } },
-            h('thead', null, h('tr', null, cols.map((x, i) => h('th', { key: x, style: { ...T.th, textAlign: i === 0 ? 'left' : 'right', fontSize: '11px' } }, x)))),
+            h('thead', null, h('tr', null, ['日期', '下载合计', 'npm', 'npmmirror', 'DSH市场', '浏览', '克隆', '留言'].map((x, i) => h('th', { key: x, style: { ...T.th, textAlign: i === 0 ? 'left' : 'right', fontSize: '11px' } }, x)))),
             h('tbody', null, series.map(r => h('tr', { key: r.date },
               tdCell(r.date, true),
               tdCell(count(r.downloads), false, { fontWeight: 700, color: BRAND }),

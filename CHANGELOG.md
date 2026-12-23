@@ -3,6 +3,11 @@
 本文件记录 `@chendb888/dsh-project-steward`（项目管家）逐版本变更。
 格式参考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [SemVer](https://semver.org/)。
 
+## [0.2.15] - 2026-12-23
+
+### Fixed
+- **修复店铺页面无法显示**：0.2.13 新增的近 7 天曲线面板里表头引用了未定义的 `cols` 变量，渲染时抛出 ReferenceError 导致整个店铺页白屏。现已改为内联表头数组，并加入 TrendPanel 渲染测试（有数据 / 无数据两种情况）。
+
 ## [0.2.14] - 2026-12-23
 
 ### Changed
