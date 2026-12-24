@@ -3,6 +3,15 @@
 本文件记录 `@chendb888/dsh-project-steward`（项目管家）逐版本变更。
 格式参考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [SemVer](https://semver.org/)。
 
+## [0.2.17] - 2026-12-24
+
+### Fixed
+- **修复 DSH市场 下载量被重复计算（下载合计虚高）**：DSH市场的「下载」= 官方插件市场统计快照，本身就是 npm + npmmirror 的合计；之前 `storeSummary` 的近 7 天曲线又把 npm + npmmirror + DSH市场 三行直接相加，同一份下载被算了两次（例如项目管家显示 8,520 + 858 + 7,398 = 16,776，实际应为 8,520 + 858 = 9,378）。
+  - 下载合计、累计下载、昨日合计现在只统计 npm + npmmirror 等实际下载渠道，DSH市场通道值保留展示并标记 `countedInTotal: false`（参考快照，不计入合计）。
+  - 昨日：DSH市场昨日仍 = npm 昨日 + npmmirror 昨日（参考），但昨日合计不再重复累加。
+  - 近 7 天增长曲线：下载合计 = npm + npmmirror；DSH市场从曲线指标切换列表中移除（表格保留市场参考列），并更新图例说明。
+- 回归测试新增「DSH市场不计入下载合计（不重复计算）」与「近 7 天下载合计 = npm + npmmirror」检查。
+
 ## [0.2.16] - 2026-12-23
 
 ### Changed

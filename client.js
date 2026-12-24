@@ -83,32 +83,54 @@ window.__ModuleLoader__.load({
       input: { padding: '7px 10px', borderRadius: '8px', border: '1px solid ' + border, background: layer, color: text, fontSize: '12px', outline: 'none' },
     }
 
+    const TREND_PATH = '/project-steward/api/trend?days=7'
+    // path -> 最近一次失败原因，成功即清除。api() 彻底失败时仍按历史约定返回 {}，
+    // 所有调用方依赖该约定，因此失败原因必须记录在这里供看板如实提示。
+    const apiFailures = new Map()
     async function api(path) {
+      let lastError = ''
       for (let i = 0; i < 4; i++) {
-        try { const r = await fetch(path, { cache: 'no-store' }); if (r.ok) { const j = await r.json(); if (j && (j.ok !== false)) return j } } catch {}
+        try {
+          const r = await fetch(path, { cache: 'no-store' })
+          if (r.ok) {
+            const j = await r.json()
+            if (j && (j.ok !== false) && !j.error) { apiFailures.delete(path); return j }
+            lastError = j && j.error ? '服务端返回错误：' + (j.error.message || j.error) : '响应缺少预期字段'
+          } else lastError = 'HTTP ' + r.status
+        } catch (e) { lastError = '网络请求失败：' + String((e && e.message) || e) }
         await new Promise(res => setTimeout(res, 500 * (i + 1)))
       }
+      apiFailures.set(path, lastError || '请求失败')
       return {}
     }
     async function post(path, body) { const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }); return r.json() }
 
     function useData() {
       const [data, setData] = useState({ projects: null, channels: [], summary: null, overview: null, gaps: [], trend: null })
+      // TrendPanel 失败态：'loading' | 'ok' | 'stale'（展示旧数据）| 'error'（无任何数据）；
+      // at = 最近一次成功加载时间，用于把旧数据标注清楚。
+      const [trendStatus, setTrendStatus] = useState({ state: 'loading', error: '', at: 0 })
       const reload = useCallback(async () => {
         try {
-          const [pj, sum, ov, gaps, tr] = await Promise.all([api('/project-steward/api/projects'), api('/project-steward/api/summary'), api('/project-steward/api/overview'), api('/project-steward/api/market/gaps'), api('/project-steward/api/trend?days=7')])
+          const [pj, sum, ov, gaps, tr] = await Promise.all([api('/project-steward/api/projects'), api('/project-steward/api/summary'), api('/project-steward/api/overview'), api('/project-steward/api/market/gaps'), api(TREND_PATH)])
+          const trendValid = !tr.error && Array.isArray(tr.series)
+          if (trendValid) setTrendStatus({ state: 'ok', error: '', at: Date.now() })
+          else setTrendStatus(previous => ({ state: previous.at ? 'stale' : 'error', error: apiFailures.get(TREND_PATH) || '趋势接口未返回有效数据', at: previous.at }))
           setData(previous => ({
             projects: Array.isArray(pj.projects) ? pj.projects : previous.projects,
             channels: Array.isArray(pj.channels) ? pj.channels : previous.channels,
             summary: Array.isArray(sum.perProject) ? sum : previous.summary,
             overview: ov.counts || Array.isArray(ov.anomalies) ? ov : previous.overview,
             gaps: Array.isArray(gaps.gaps) ? gaps.gaps : previous.gaps,
-            trend: Array.isArray(tr.series) ? tr : previous.trend,
+            trend: trendValid ? tr : previous.trend,
           }))
-        } catch {}
+        } catch (e) {
+          // api() 本身不抛出；此处防御未来变更，并如实报告趋势失败。
+          setTrendStatus(previous => ({ state: previous.at ? 'stale' : 'error', error: '数据刷新异常：' + String((e && e.message) || e), at: previous.at }))
+        }
       }, [])
       useEffect(() => { reload(); const id = setInterval(reload, 30000); const onFocus = () => reload(); window.addEventListener('focus', onFocus); return () => { clearInterval(id); window.removeEventListener('focus', onFocus) } }, [reload])
-      return { data, reload }
+      return { data, reload, trendStatus }
     }
 
     const statusOf = p => { const ls = p.listings || []; if (ls.some(l => l.status === 'listed')) return 'listed'; if (ls.some(l => l.status === 'reviewing' || l.status === 'submitted')) return 'reviewing'; if (ls.some(l => l.status === 'rejected')) return 'rejected'; if (ls.some(l => l.status === 'delisted')) return 'delisted'; return 'draft' }
@@ -176,7 +198,7 @@ window.__ModuleLoader__.load({
               return h('tr', { key: i, style: { background: i % 2 ? 'transparent' : 'rgba(127,127,127,.05)' } },
                 h('td', { style: { ...T.td, padding: '10px 8px' } }, h('span', { style: { ...T.badge, background: BRAND_SOFT, color: BRAND } }, chName(c.channelId))),
                 cat === 'plugin-market'
-                  ? h('td', { style: { ...T.td, padding: '10px 8px', textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: 700, color: text }, title: '官方市场统计窗口 ' + (c.marketSinceMs ? new Date(c.marketSinceMs).toISOString().slice(0, 10) : '?') + ' ~ ' + (c.marketUntilMs ? new Date(c.marketUntilMs).toISOString().slice(0, 10) : '?') + '（npm ' + count(c.marketDownloadsNpm || 0) + ' + npmmirror ' + count(c.marketDownloadsNpmmirror || 0) + '）' }, count(c.downloads))
+                  ? h('td', { style: { ...T.td, padding: '10px 8px', textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: 700, color: sub }, title: '官方市场统计窗口 ' + (c.marketSinceMs ? new Date(c.marketSinceMs).toISOString().slice(0, 10) : '?') + ' ~ ' + (c.marketUntilMs ? new Date(c.marketUntilMs).toISOString().slice(0, 10) : '?') + '（npm ' + count(c.marketDownloadsNpm || 0) + ' + npmmirror ' + count(c.marketDownloadsNpmmirror || 0) + '；仅参考，不计入合计）' }, count(c.downloads))
                   : numTd(c.downloads || 0),
                 numTd(c.downloadsYesterday || 0, (c.downloadsYesterday || 0) > 0 ? C.listed : sub),
                 cat === 'source-repo' ? h('td', { style: { ...T.td, padding: '10px 8px', textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: 700, color: text }, title: '昨日浏览 ' + count(c.viewsYesterday || 0) }, count(c.views || 0)) : numTd(0),
@@ -185,7 +207,7 @@ window.__ModuleLoader__.load({
                   h('span', { style: { color: (c.comments || 0) > 0 ? BRAND : sub, fontWeight: 700, fontVariantNumeric: 'tabular-nums', textDecoration: 'underline dotted', textUnderlineOffset: '2px' } }, count(c.comments))) : numTd(0))
             })))),
         h('div', { style: { fontSize: '10.5px', color: sub, marginTop: '12px', lineHeight: 1.7, padding: '0 2px' } },
-          '下载合计 = 各渠道「下载」列之和（npm 含命令行安装；npmmirror 为镜像渠道；DSH市场 为官方插件市场统计快照 = npm + npmmirror 的 30 天合计）。昨日 = 该渠道昨日下载（npm = npm last-day；npmmirror = npmmirror last-day；DSH市场 = npm 昨日 + npmmirror 昨日，同口径折算；GitHub 无下载指标，昨日显示 0，昨日浏览/克隆见鼠标悬停提示）；均约 1 天延迟。浏览/克隆/留言来自 GitHub；渠道本身不提供的指标统一显示 0（不是缺失）。')))
+          '下载合计 = npm + npmmirror（npm 含命令行安装；npmmirror 为镜像渠道）。DSH市场 = 官方插件市场的统计快照（= npm + npmmirror，同一份下载的另一种展示），只显示参考、不计入下载合计。昨日：npm = npm last-day；npmmirror = npmmirror last-day；DSH市场昨日 = npm 昨日 + npmmirror 昨日（参考）；GitHub 无下载指标，昨日显示 0，昨日浏览/克隆见鼠标悬停提示；均约 1 天延迟。浏览/克隆/留言来自 GitHub；渠道本身不提供的指标统一显示 0（不是缺失）。')))
       return h('div', { style: T.panel },
         h('div', { style: T.panelTitle }, '📊 销售统计（各商品运营情况）', h('span', { style: { fontSize: '11px', color: sub, marginLeft: 'auto' } }, '点击商品行打开分渠道详情')),
         sorted.length === 0 ? h('div', { style: { color: sub, fontSize: '12px' } }, '暂无采集数据。') :
@@ -240,7 +262,7 @@ window.__ModuleLoader__.load({
     }
 
     // ---- 近 7 天数据与增长曲线 ----
-    function TrendPanel({ trend }) {
+    function TrendPanel({ trend, trendStatus, onRetry }) {
       const [metric, setMetric] = useState('downloads')
       const [mode, setMode] = useState('daily')
       const [pid, setPid] = useState('all')
@@ -248,13 +270,16 @@ window.__ModuleLoader__.load({
         ['downloads', '下载合计', BRAND],
         ['npm', 'npm', '#5b6cff'],
         ['npmmirror', 'npmmirror', '#22a06b'],
-        ['market', 'DSH市场', '#f5a623'],
         ['views', '浏览', '#0ea5e9'],
         ['clones', '克隆', '#a855f7'],
       ]
       const title = '📈 近 7 天数据与增长曲线'
+      const failed = trendStatus && (trendStatus.state === 'stale' || trendStatus.state === 'error')
       if (!trend || !Array.isArray(trend.series) || !trend.series.length) {
-        return h('div', { style: T.panel }, h('div', { style: T.panelTitle }, title), h('div', { style: { fontSize: '12px', color: sub } }, '暂无近 7 天数据'))
+        return h('div', { style: T.panel }, h('div', { style: T.panelTitle }, title),
+          failed
+            ? h('div', { style: { fontSize: '12px', color: C.rejected } }, '⚠️ 趋势数据加载失败：' + (trendStatus.error || '未知原因') + '（每 30 秒自动重试）')
+            : h('div', { style: { fontSize: '12px', color: sub } }, trendStatus && trendStatus.state === 'loading' ? '加载中…' : '暂无近 7 天数据'))
       }
       const proj = pid === 'all' ? null : (trend.perProject || []).find(p => p.projectId === pid)
       const series = (proj ? proj.series : trend.series) || []
@@ -305,6 +330,10 @@ window.__ModuleLoader__.load({
       const tableSum = k => series.reduce((a, r) => a + (Number(r[k]) || 0), 0)
       const tdCell = (v, left, style) => h('td', { style: { ...T.td, padding: '6px 8px', textAlign: left ? 'left' : 'right', ...(style || {}) } }, v)
       return h('div', { style: T.panel },
+        failed ? h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', padding: '7px 10px', marginBottom: '10px', border: '1px solid ' + C.rejected, borderRadius: '8px', background: 'rgba(229,72,77,.08)', fontSize: '12px', color: C.rejected } },
+          h('span', null, '⚠️ 趋势数据刷新失败：' + (trendStatus.error || '未知原因')),
+          trendStatus.at ? h('span', { style: { color: sub } }, '下方为 ' + new Date(trendStatus.at).toLocaleString() + ' 成功加载的数据（窗口 ' + trend.start + ' ~ ' + trend.end + '）') : null,
+          onRetry ? h('span', { style: { ...T.btnGhost, marginLeft: 'auto', padding: '2px 10px', cursor: 'pointer' }, onClick: onRetry }, '重试') : null) : null,
         h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '10px' } },
           h('div', { style: T.panelTitle }, title),
           h('span', { style: { fontSize: '11px', color: sub } }, '近 ' + trend.days + ' 天（' + trend.start + ' ~ ' + trend.end + '）'),
@@ -333,10 +362,10 @@ window.__ModuleLoader__.load({
               tdCell('合计', true, { fontWeight: 700 }),
               ['downloads', 'npm', 'npmmirror', 'market', 'views', 'clones', 'comments'].map(k => tdCell(count(tableSum(k)), false, { fontWeight: 700, color: k === 'downloads' ? BRAND : text })))))),
         h('div', { style: { fontSize: '10.5px', color: sub, marginTop: '8px', lineHeight: 1.7 } },
-          '每日新增：npm / npmmirror 来自官方 range 数据（失败时回退台账「昨日」值）；DSH市场 = npm + npmmirror 同日之和；GitHub 浏览/克隆为每日新增；留言为当日累计快照。切换指标查看各渠道曲线，勾选「累计曲线」查看累计增长。'))
+          '每日新增：下载合计 = npm + npmmirror（DSH市场 = 同一份数据的市场快照参考，不重复计入）；npm / npmmirror 来自官方 range 数据（失败时回退台账「昨日」值）；GitHub 浏览/克隆为每日新增；留言为当日累计快照。切换指标查看各渠道曲线，勾选「累计曲线」查看累计增长。'))
     }
 
-    function Dashboard({ data, goShelf, goVersions }) {
+    function Dashboard({ data, trendStatus, reload, goShelf, goVersions }) {
       const metric = (field, channelField) => dashboardMetric(data.summary, field, channelField)
       const ov = data.overview || {}
       const fallback = dashboardListingCounts(data.projects)
@@ -363,7 +392,7 @@ window.__ModuleLoader__.load({
             : h('div', { style: { ...T.statNum, color: s.color } }, s.value),
           s.note ? h('div', { style: { fontSize: '10px', color: sub, marginTop: '3px' } }, s.note) : null))),
         h(BreakdownPanel, { summary: data.summary, projects: data.projects, channels: data.channels }),
-        h(TrendPanel, { trend: data.trend }),
+        h(TrendPanel, { trend: data.trend, trendStatus, onRetry: reload }),
         h('div', { style: T.panel }, h('div', { style: T.panelTitle }, '🧬 版本管理', h('span', { style: { ...T.btnGhost, marginLeft: 'auto', padding: '4px 12px' }, onClick: () => goVersions() }, '查看全部版本 / 回滚 →')),
           h('div', { style: { maxHeight: '280px', overflowY: 'auto' } }, (data.projects || []).map(p => h('div', { key: p.id, style: { display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 6px', borderBottom: '1px solid ' + border, cursor: 'pointer', fontSize: '12px' }, onClick: () => goVersions(p.id) },
             h('span', { style: { fontWeight: 600 } }, p.name),
@@ -952,7 +981,7 @@ window.__ModuleLoader__.load({
     }
 
     function ShelfPage() {
-      const { data, reload } = useData()
+      const { data, reload, trendStatus } = useData()
       const [page, setPage] = useState('dashboard')
       const [open, setOpen] = useState(null)
       const [deployOpen, setDeployOpen] = useState(false)
@@ -971,7 +1000,7 @@ window.__ModuleLoader__.load({
         h('div', { style: T.body },
           h('div', { style: T.header }, h('span', { style: T.hTitle }, titles[page]), h('input', { style: T.search, placeholder: '搜索项目（中/英文名、说明、标签）…', value: search, onChange: e => { setSearch(e.target.value); if (e.target.value && page !== 'products') setPage('products') } }), h('span', { style: { ...T.btn, marginLeft: 'auto' }, onClick: () => setDeployOpen(true), title: '扫描本地代码与远程仓库 → 选择项目 → 一键部署到全部渠道并刷新数据' }, '🚀 一键部署全市场'), h('span', { style: T.btnGhost, onClick: refreshCollect }, collectBusy ? '采集中…' : '⟳ 刷新运营数据')),
           h('div', { style: T.content },
-            page === 'dashboard' ? h(Dashboard, { data, goShelf: () => setPage('products'), goVersions: (pid) => { if (pid) setVersionPid(pid); setPage('versions') } }) :
+            page === 'dashboard' ? h(Dashboard, { data, trendStatus, reload, goShelf: () => setPage('products'), goVersions: (pid) => { if (pid) setVersionPid(pid); setPage('versions') } }) :
             page === 'products' ? h(ProductsPage, { data, onOpen: setOpen, query: search }) :
             page === 'versions' ? h(VersionPage, { data, reload, initialPid: versionPid }) :
             page === 'market' ? h(MarketPage, { data, reload }) :

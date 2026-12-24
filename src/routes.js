@@ -36,7 +36,7 @@ export function registerRoutes(ctx, service) {
       const q = query(req)
       const days = Math.max(1, Math.min(30, Number(q.get('days')) || 7))
       sendJson(res, 200, await service.statsTrend({ days }))
-    } catch (e) { sendJson(res, 200, { error: { message: String(e.message || e) } }) }
+    } catch (e) { sendJson(res, 500, { error: { message: String(e.message || e) } }) }
   })
   reg('/project-steward/api/projects', (req, res) => {
     if (!guard(req, res)) return

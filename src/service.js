@@ -498,12 +498,17 @@ export class StewardService {
       const channels = []
       for (const m of latest) {
         const x = m.metrics
-        sum.downloads += x.downloads || 0
+        const cat = catById[m.channelId]
+        // DSH市场的 downloads 是官方市场快照 = npm + npmmirror，只是参考视图，不计入下载合计（否则同一份下载算两次）
+        const counted = cat !== 'plugin-market'
+        if (counted) {
+          sum.downloads += x.downloads || 0
+          sum.downloadsCumulative += x.downloadsRaw || x.downloads || 0
+          sum.downloadsYesterday += x.downloadsYesterday || 0
+        }
         sum.views += x.views || 0
         sum.comments += x.comments || 0
         sum.revenue += x.revenue || 0
-        sum.downloadsCumulative += x.downloadsRaw || x.downloads || 0
-        sum.downloadsYesterday += x.downloadsYesterday || 0
         sum.organicYesterday += x.organicYesterday || 0
         sum.viewsYesterday += x.viewsYesterday || 0
         sum.clones += x.clones || 0
@@ -520,8 +525,9 @@ export class StewardService {
         mktC.downloadsYesterday = (npmC?.downloadsYesterday || 0) + (mirC?.downloadsYesterday || 0)
         mktC.marketYesterdayNpm = npmC?.downloadsYesterday || 0
         mktC.marketYesterdayNpmmirror = mirC?.downloadsYesterday || 0
+        mktC.countedInTotal = false
       }
-      sum.downloadsYesterday = channels.reduce((a, c) => a + (c.downloadsYesterday || 0), 0)
+      for (const c of channels) c.countedInTotal = catById[c.channelId] !== 'plugin-market'
       for (const k of Object.keys(totals)) totals[k] += sum[k]
       perProject.push({ projectId: p.id, name: p.name, type: p.type, stage: p.stage, channels, ...sum })
     }
@@ -610,7 +616,8 @@ export class StewardService {
       const commentFor = day => { let v = 0; for (const k of cDays) { if (k <= day) v = ledger.comments[k]; else break } return v }
       const rowOf = day => {
         const npm = n0(npmMap[day]), mirror = n0(mirMap[day]), market = npm + mirror
-        return { date: day, npm, npmmirror: mirror, market, downloads: npm + mirror + market, views: n0(viewsMap[day]), clones: n0(clonesMap[day]), comments: commentFor(day) }
+        // downloads 合计只算 npm + npmmirror；market 是同一份数据的参考视图
+        return { date: day, npm, npmmirror: mirror, market, downloads: npm + mirror, views: n0(viewsMap[day]), clones: n0(clonesMap[day]), comments: commentFor(day) }
       }
       const series = dates.map(rowOf)
       const sumOf = (arr, k) => arr.reduce((a, r) => a + n0(r[k]), 0)

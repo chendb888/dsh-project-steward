@@ -1,6 +1,6 @@
 {
   "name": "@chendb888/dsh-project-steward",
-  "version": "0.2.16",
+  "version": "0.2.17",
   "type": "module",
   "description": "Project Steward · 项目管家 — Manage releases, listings and operations for all your software projects like a department store: shelf board, auto-publish workflow, version management with rollback, scheduled analytics, market intelligence. | 软件项目发布/上架/运营统一管家：百货分区货架、全自动发布、版本管理与回滚、定时采集、市场情报。",
   "keywords": [

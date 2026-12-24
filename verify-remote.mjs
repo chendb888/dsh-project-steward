@@ -239,7 +239,8 @@ check('npmmirror 采集：下载 + 昨日（last-day）', mirrorYRes.metrics['ls
   await svcY.ops.addMetric({ projectId: py.id, channelId: cK.id, date: '2026-12-23', metrics: { downloads: 6171 }, overwrite: true }, 'verify')
   const smY = svcY.storeSummary()
   const mkY = smY.perProject[0].channels.find(c => c.channelId === cK.id)
-  check('DSH市场昨日 = npm 昨日 + npmmirror 昨日（storeSummary 同口径推导）', mkY.downloadsYesterday === 131 && smY.perProject[0].downloadsYesterday === 262 && smY.totals.downloadsYesterday === 262, JSON.stringify({ mkt: mkY.downloadsYesterday, py: smY.perProject[0].downloadsYesterday, total: smY.totals.downloadsYesterday }))
+  check('DSH市场昨日 = npm 昨日 + npmmirror 昨日（参考），不计入昨日合计', mkY.downloadsYesterday === 131 && smY.perProject[0].downloadsYesterday === 131 && smY.totals.downloadsYesterday === 131, JSON.stringify({ mkt: mkY.downloadsYesterday, py: smY.perProject[0].downloadsYesterday, total: smY.totals.downloadsYesterday }))
+  check('DSH市场 = npm + npmmirror 的参考快照，不计入下载合计（不重复计算）', smY.perProject[0].downloads === 5540 + 631 && smY.totals.downloads === 6171 && mkY.countedInTotal === false && smY.perProject[0].channels.filter(c => c.countedInTotal).length === 2 && smY.perProject[0].channels.find(c => c.countedInTotal).downloads === 5540, JSON.stringify({ downloads: smY.perProject[0].downloads, total: smY.totals.downloads, counted: smY.perProject[0].channels.filter(c => c.countedInTotal).map(c => c.channelId) }))
 }
 const npmTransient = await collectors['npm-registry'].fetch([{ id: 'lst-nt', pkgName: 'x-npm-transient' }], null, { npmRetryDelayMs: 1, fetch: async (url) => {
   const u = String(url)
@@ -328,9 +329,9 @@ rmSync(workD2, { recursive: true, force: true })
   const tr = await svcT.statsTrend({ days: 7 })
   const last = tr.series[tr.series.length - 1]
   check('近 7 天：窗口 7 天且截至昨日', tr.days === 7 && tr.dates.length === 7 && tr.end === end && tr.start === start, JSON.stringify({ start: tr.start, end: tr.end }))
-  check('近 7 天：npm / npmmirror 每日下载来自 range API', last.npm === 140 && last.npmmirror === 14 && last.downloads === 308, JSON.stringify(last))
+  check('近 7 天：npm / npmmirror 每日下载来自 range API', last.npm === 140 && last.npmmirror === 14 && last.downloads === 154, JSON.stringify(last))
   check('近 7 天：DSH市场 = npm + npmmirror 同口径', last.market === 154 && tr.perProject[0].sources.npm === 'api' && tr.perProject[0].sources.npmmirror === 'api', JSON.stringify(tr.perProject[0].sources))
-  check('近 7 天：汇总（7 天下载合计 / 日均 / 峰值 / 环比）', tr.summary.downloads7 === 1694 && tr.summary.avg === 242 && tr.summary.peak && tr.summary.peak.value === 308 && tr.summary.growthPct === 175, JSON.stringify(tr.summary))
+  check('近 7 天：下载合计=npm+npmmirror（DSH市场市场快照不重复计入）', tr.summary.downloads7 === 847 && tr.summary.avg === 121 && tr.summary.peak && tr.summary.peak.value === 154 && tr.summary.growthPct === 175 && last.downloads === last.npm + last.npmmirror, JSON.stringify(tr.summary))
   // 台账回退
   const svcF = new StewardService({ dataDir: join(tmpdir(), `steward-trend-fb-${Date.now()}`), dryRun: true, publishIo: { ghToken: '', fetch: async () => { throw new Error('offline') } }, io: { fetch: async () => { throw new Error('offline') } } })
   const workF = join(tmpdir(), `steward-trend-fb-work-${Date.now()}`)
@@ -346,7 +347,7 @@ rmSync(workD2, { recursive: true, force: true })
   await svcF.ops.addMetric({ projectId: pF.id, channelId: cG.id, date: collectDate, metrics: { downloads: 0, views: 9, viewsYesterday: 3, clones: 20, clonesYesterday: 2, comments: 4 }, overwrite: true }, 'verify')
   const trF = await svcF.statsTrend({ days: 7 })
   const lastF = trF.series[trF.series.length - 1]
-  check('近 7 天：API 失败时回退台账昨日值', lastF.npm === 40 && lastF.npmmirror === 5 && lastF.downloads === 90 && lastF.views === 3 && lastF.clones === 2 && trF.perProject[0].sources.npm === 'ledger', JSON.stringify(lastF))
+  check('近 7 天：API 失败时回退台账昨日值', lastF.npm === 40 && lastF.npmmirror === 5 && lastF.downloads === 45 && lastF.views === 3 && lastF.clones === 2 && trF.perProject[0].sources.npm === 'ledger', JSON.stringify(lastF))
 }
 
 rmSync(dataDir, { recursive: true, force: true })
