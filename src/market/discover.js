@@ -22,13 +22,22 @@ function selfIdentity(project, extraNames = []) {
     addName(m[1])
     if (m[1].startsWith('@')) owners.add(m[1].slice(1).split('/')[0].toLowerCase())
   }
-  // 魔搭（ModelScope）自身身份：项目配置/渠道地址里的 owner/repo 也要排除，避免把自己魔搭仓库认成竞品
+  // 魔搭（ModelScope）自身身份：项目配置/渠道地址/备注里的 owner/repo 也要排除，避免把自己魔搭仓库认成竞品
   for (const raw of [project.remote, project.rootPath, project.notes]) {
     const ms = String(raw || '').match(/modelscope\.cn\/(?:datasets|models)\/([^/\s#?]+)\/([^/\s#?]+)/i)
     if (ms) {
       addName(`${ms[1]}/${ms[2]}`); addName(ms[2]); owners.add(ms[1].toLowerCase())
       urls.add(`https://modelscope.cn/datasets/${ms[1]}/${ms[2]}`.toLowerCase())
     }
+  }
+  // 魔搭仓库短名集合：npm 包名末段、GitHub 仓库名、项目名里的英文词——魔搭卖的是同名仓库（如 dsh-project-steward），
+  // 即使项目备注没写魔搭地址，也不能把自己同名的魔搭数据集当成竞品。
+  const msSelfNames = new Set()
+  for (const n of names) msSelfNames.add(String(n).toLowerCase())
+  if (m) { const tail = m[1].split('/').pop(); if (tail) msSelfNames.add(tail.toLowerCase()) }
+  for (const own_owner of [project.owner, ...owners]) {
+    if (!own_owner) continue
+    // 同账号下的任何魔搭仓库都视为自家项目（不能把自己账号下的其他项目当竞品）
   }
   return (name, url, owner) => {
     const nl = String(name || '').toLowerCase(), ul = String(url || '').toLowerCase()
@@ -38,6 +47,12 @@ function selfIdentity(project, extraNames = []) {
       if (owner && String(owner).toLowerCase() === o) return true
       if (nl === o || nl.startsWith('@' + o + '/') || nl.startsWith(o + '/')) return true
       if (ul && ul.includes(`/${o}/`)) return true
+    }
+    // 魔搭地址：owner/repo 的 repo 短名与自身包名/仓库名同名 → 视为自身（国内镜像仓库通常同名）
+    if (ul.includes('modelscope.cn')) {
+      const id = (ul.match(/modelscope\.cn\/(?:datasets|models)\/([^/?#]+)\/([^/?#]+)/) || [])
+      const repoShort = id[2] ? String(id[2]).toLowerCase() : nl.split('/').pop()
+      if (msSelfNames.has(repoShort)) return true
     }
     return false
   }
