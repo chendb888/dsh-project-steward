@@ -1,3 +1,11 @@
+## [0.2.24] - 2026-12-25
+
+### Fixed
+- **魔搭大包推送被拒（非 LFS 文件 >10 MiB）**：`modelscope-sync` 之前对所有 tgz 都追加「排除 LFS」规则；当包大于 10 MiB（如应用图纸库 0.3.8 约 10.26 MiB）时被魔搭 pre-receive  hook 拒绝（`contains non-LFS files larger than 10 MiB`）。现在按文件大小分流：
+  - ≤10 MiB：维持原策略（排除 LFS，普通 clone 直接拿到 tgz）；
+  - >10 MiB：保留魔搭默认 `*.tgz filter=lfs` 规则，并在克隆仓库执行 `git lfs install --local`，让大包走 Git LFS 推送（摘要注明「大文件走 Git LFS」）。
+  - 本机 git-lfs 不可用时报明确错误（不再误报「推送失败」）。
+
 ## [0.2.23] - 2026-12-25
 
 ### Added

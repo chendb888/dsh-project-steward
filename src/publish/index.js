@@ -2,7 +2,7 @@
 // 远程-only 项目（GitHub / npm 源快照）同样可以执行真实发布与市场 PR：快照目录即发布工作区。
 // 每动作返回 Evidence；结果可驱动 listing 迁移（pipeline._maybeComplete 读取 published/submitted 标记）。
 import { spawnSync } from 'node:child_process'
-import { readFileSync, writeFileSync, existsSync, appendFileSync, copyFileSync, renameSync, readdirSync, rmSync, mkdirSync } from 'node:fs'
+import { readFileSync, writeFileSync, existsSync, appendFileSync, copyFileSync, renameSync, readdirSync, rmSync, mkdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { isRemote, remoteSourceKind, githubRepoFor, parseGitHubRepo } from '../remote.js'
 import { extractAiCardSection, extractReadmeFeatures, extractReadmeUsage, buildAiCardSection, insertAiCardIntoReadme } from '../ai-card.js'
@@ -273,11 +273,23 @@ async function modelscopeSync({ project, run, root, io, runCmd, repo }) {
     const clone = run2('git', ['clone', '--depth', '1', url, repoDir], root)
     if (clone.code !== 0 || !existsSync(join(repoDir, '.git'))) return ev(`modelscope-sync：克隆魔搭仓库 ${scopeRepo} 失败`, { exitCode: 1, outputTail: redactToken(out.join('\n').slice(-1500), token) })
     // 3) 魔搭默认 .gitattributes 会把 *.tgz 路由到 Git LFS → 普通 clone 只得指针；
-    //    为当前 tgz 追加排除规则（放在文件末尾，最后匹配生效）
-    try {
-      const ga = readFileSync(join(repoDir, '.gitattributes'), 'utf8')
-      if (!ga.includes(`${tgzName} -filter`)) appendFileSync(join(repoDir, '.gitattributes'), `\n${tgzName} -filter -diff -merge -text\n`)
-    } catch { /* 无 .gitattributes 时由 git 默认策略处理 */ }
+    //    小文件（≤10 MiB）为当前 tgz 追加排除规则（放在文件末尾，最后匹配生效），让普通 clone 直接拿到包。
+    //    大文件（>10 MiB）魔搭拒绝非 LFS 文件 → 保留默认 LFS 规则，并用 git lfs 管（git lfs install --local）。
+    // 魔搭 pre-receive 限制：非 LFS 单文件 > 10 MiB 会被拒（"contains non-LFS files larger than 10 MiB"）
+    const MS_NON_LFS_LIMIT = 10 * 1024 * 1024
+    let tgzBytes = 0
+    try { tgzBytes = statSync(join(work, tgzName)).size } catch {}
+    const useLfs = tgzBytes > MS_NON_LFS_LIMIT
+    if (useLfs) {
+      // 配置仓库级 lfs 过滤器（git lfs 已安装时）；让 *.tgz 按仓库 .gitattributes 走 LFS
+      const lfsInst = run2('git', ['lfs', 'install', '--local'], repoDir)
+      if (lfsInst.code !== 0) return ev(`modelscope-sync：${tgzName} 超过 10 MiB 需走 Git LFS，但本机 git lfs 不可用（git lfs install 失败）`, { exitCode: 1, outputTail: redactToken(out.join('\n').slice(-1200), token) })
+    } else {
+      try {
+        const ga = readFileSync(join(repoDir, '.gitattributes'), 'utf8')
+        if (!ga.includes(`${tgzName} -filter`)) appendFileSync(join(repoDir, '.gitattributes'), `\n${tgzName} -filter -diff -merge -text\n`)
+      } catch { /* 无 .gitattributes 时由 git 默认策略处理 */ }
+    }
     // 把当前版本 tgz 放进克隆仓库（work 是临时工作目录，repoDir 是克隆出的魔搭仓库）
     copyFileSync(join(work, tgzName), join(repoDir, tgzName))
     // 4) 放 README + LICENSE（本地仓库有则带上；README 的版本号随发布更新）
@@ -301,7 +313,7 @@ async function modelscopeSync({ project, run, root, io, runCmd, repo }) {
     // 6) 推送：令牌只出现在进程参数中且输出全部脱敏；origin 保持无令牌 URL
     const push = run2('git', ['push', `https://oauth2:${token}@www.modelscope.cn/datasets/${scopeRepo}.git`, 'HEAD:master'], repoDir)
     if (push.code !== 0) return ev(`modelscope-sync：推送魔搭仓库 ${scopeRepo} 失败`, { exitCode: 1, outputTail: redactToken(out.join('\n').slice(-1500), token) })
-    return ev(`modelscope-sync：已同步 ${pkg.name}@${version} 到魔搭 ${scopeRepo}`, {
+    return ev(`modelscope-sync：已同步 ${pkg.name}@${version} 到魔搭 ${scopeRepo}${useLfs ? '（大文件走 Git LFS）' : ''}`, {
       exitCode: 0, published: true, command: `https://modelscope.cn/datasets/${scopeRepo}`,
       tgz: tgzName, outputTail: redactToken(out.join('\n').slice(-800), token),
     })
