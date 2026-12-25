@@ -82,6 +82,10 @@ const expectDryPublish = ['npm-publish', 'mirror-verify', 'modelscope-sync', 'gi
 for (const st of run.steps) {
   try { await svc.pipeline.executeStep(run.id, st.name, { confirm: true }) } catch (e) { console.log(`  step ${st.name} threw: ${e.code} ${e.message}`) }
 }
+// project-intro 是 manual 步骤：AI 按 SKILL steward-project-intro 完成项目介绍后回填，run 才能完成
+const piBefore = svc.pipeline.getRun(run.id).steps.find(s => s.name === 'project-intro')
+check('project-intro 是 manual 步骤（等待 AI 按 SKILL 执行）', piBefore?.kind === 'manual' && piBefore?.status === 'running', `${piBefore?.kind}:${piBefore?.status}`)
+if (piBefore && piBefore.status === 'running') await svc.pipeline.completeManualStep(run.id, 'project-intro', 'passed', 'verify: 按 SKILL steward-project-intro 完成项目介绍')
 let r = svc.pipeline.getRun(run.id)
 let byName = Object.fromEntries(r.steps.map(s => [s.name, s]))
 for (const n of expectSkip) check(`远程跳过 ${n}`, byName[n]?.status === 'skipped', byName[n]?.status)
@@ -276,11 +280,17 @@ const dep = await svcD.deployAll({})
 const rD = dep.results[0]
 check('deployAll 返回版本', rD?.version === '1.0.0', JSON.stringify(rD?.version))
 check('deployAll 4 个渠道均处理', (rD?.channels || []).length === 4, (rD?.channels || []).map(c => c.channel + ':' + c.status).join(','))
-check('deployAll 全部渠道上架（listed）', (rD?.channels || []).every(c => c.status === 'listed'), JSON.stringify(rD?.channels))
-check('deployAll 生成 release 与 4 条 listing', svcD.store.list('releases').some(x => x.projectId === pD.id && x.version === '1.0.0') && svcD.store.list('listings').filter(l => l.projectId === pD.id).length === 4)
+check('deployAll 停在 project-intro 手动步骤（AI 按 SKILL steward-project-intro 执行）', rD?.runStatus === 'running' && (rD?.steps || []).some(s => s.name === 'project-intro' && s.status === 'running'), JSON.stringify((rD?.steps || []).map(s => s.name + ':' + s.status)))
+await svcD.pipeline.completeManualStep(rD.runId, 'project-intro', 'passed', 'verify: 按 SKILL steward-project-intro 写完项目介绍')
+const rDdone = svcD.store.readRun(rD.runId)
+check('回填 project-intro 后 run 完成', rDdone.status === 'done', rDdone.status)
+const listingsD = svcD.store.list('listings').filter(l => l.projectId === pD.id)
+check('回填后 4 个渠道全部上架（listed）', listingsD.length === 4 && listingsD.every(l => l.status === 'listed'), listingsD.map(l => l.id + ':' + l.status).join(','))
+check('deployAll 生成 release 与 4 条 listing', svcD.store.list('releases').some(x => x.projectId === pD.id && x.version === '1.0.0') && listingsD.length === 4)
 check('deployAll 触发 npm 发布（mock）', callsD.includes('npm'))
-check('deployAll 版本说明（changelog）完整提取并入库（含 ### 小节）', !!rD?.changelog && rD.changelog.includes('## [1.0.0]') && rD.changelog.includes('### Added') && (svcD.store.list('releases').find(x => x.projectId === pD.id && x.version === '1.0.0')?.changelog || '').includes('- init'), String(rD?.changelog || '').slice(0, 60))
-check('deployAll 是工作流 run（runId + 步骤记录 + 模板）', !!rD?.runId && rD.runStatus === 'done' && (rD.steps || []).length >= 5 && svcD.store.list('templates').some(t => t.id === 'tpl-deploy-all'), JSON.stringify((rD?.steps || []).map(s => s.name + ':' + s.status)))
+const relD = svcD.store.list('releases').find(x => x.projectId === pD.id && x.version === '1.0.0')
+check('deployAll 版本说明（changelog）完整提取并入库（含 ### 小节）', !!relD?.changelog && relD.changelog.includes('## [1.0.0]') && relD.changelog.includes('### Added') && relD.changelog.includes('- init'), String(relD?.changelog || '').slice(0, 60))
+check('deployAll 是工作流 run（runId + 步骤记录 + 模板）', !!rD?.runId && rDdone.status === 'done' && (rD.steps || []).length >= 5 && svcD.store.list('templates').some(t => t.id === 'tpl-deploy-all'), JSON.stringify((rD?.steps || []).map(s => s.name + ':' + s.status)))
 const workD2 = join(tmpdir(), `steward-deploy2-${Date.now()}`)
 mkdirSync(workD2, { recursive: true })
 writeFileSync(join(workD2, 'package.json'), JSON.stringify({ name: 'x-deploy-other', version: '2.0.0' }, null, 2))

@@ -16,7 +16,7 @@ export const builtinTemplates = [
       s('mirror-verify', 'auto-publish', { publishAction: 'mirror-verify' }),
       s('modelscope-sync', 'auto-publish', { publishAction: 'modelscope-sync' }),
       s('github-push', 'auto-publish', { publishAction: 'github-push' }),
-      s('project-intro', 'auto-publish', { publishAction: 'project-intro' }),
+      s('project-intro', 'manual', { blocking: true, guide: '项目介绍 · AI 介绍卡（按 SKILL steward-project-intro 执行）：每次上架/更新都要在项目的各个市场和仓库写好项目介绍——GitHub 仓库 About description（+ ai-card topic）、魔搭（ModelScope）数据集简介、npm/npmmirror README 等都必须含方便 AGENT 阅读的 AI 介绍卡（AI Usage Card）。完成后用 steward_release_manual 回填 passed。' }),
       s('market-pr', 'auto-publish', { publishAction: 'market-pr' }),
     ],
   },

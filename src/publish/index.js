@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync, writeFileSync, existsSync, appendFileSync, copyFileSync, renameSync, readdirSync, rmSync, mkdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { isRemote, remoteSourceKind, githubRepoFor, parseGitHubRepo } from '../remote.js'
-import { extractAiCardSection, extractReadmeFeatures, extractReadmeUsage, buildAiCardSection, insertAiCardIntoReadme, buildAiIntroCard } from '../ai-card.js'
+import { extractAiCardSection, extractReadmeFeatures, extractReadmeUsage, buildAiCardSection, insertAiCardIntoReadme } from '../ai-card.js'
 
 const now = () => new Date().toISOString()
 const ev = (summary, extra = {}) => ({ kind: 'command', summary, at: now(), ...extra })
@@ -356,31 +356,10 @@ export const publishActions = {
   'web-deploy': { channelCategory: 'web-deploy', label: 'Web 部署' },
   'release-notes': { label: '版本更新说明' },
   'ai-card': { label: 'AI 卡片（功能说明，自动生成/更新）' },
-  'project-intro': { label: '项目介绍（AI 介绍卡 → 各仓库/市场介绍）' },
 }
 
 // 发布前自动确保 README（项目介绍）里有当前版本的 AI 卡片（功能清单 + 如何使用）：
 // AI 负责生成/更新；用户只需在版本管理里查看和检查。缺失或未含当前版本时自动写入并提交（本地 git / GitHub API）。
-// 每次发布都把「AI 介绍卡」摘要写进 GitHub 仓库介绍（About description，≤350 字符）并补 ai-card topic，
-// 让 GitHub / 市场上能搜到这个 AI 阅读卡。
-async function syncGithubAiIntro({ project, root, fetchImpl, token, version, cardBody }) {
-  const repo = githubRepoFor(project, root)
-  if (!repo) return { ok: true, skipped: true, summary: 'GitHub 仓库未识别，未更新仓库介绍' }
-  if (!token) return { ok: false, skipped: true, summary: '无 GitHub 凭据，未更新 GitHub 仓库介绍' }
-  try {
-    const cur = await ghApi(fetchImpl, token, `/repos/${repo.owner}/${repo.repo}`)
-    if (!cur.ok) return { ok: false, summary: `GitHub 仓库介绍读取失败 HTTP ${cur.status}` }
-    const intro = buildAiIntroCard({ name: project.name, version, cardBody })
-    const old = String(cur.json?.description || '')
-    const topics = Array.isArray(cur.json?.topics) ? cur.json.topics : []
-    const wantTopics = topics.includes('ai-card') ? topics : [...topics, 'ai-card'].slice(0, 20)
-    if (old.trim() === intro.trim() && wantTopics.length === topics.length) return { ok: true, skipped: true, summary: 'GitHub 仓库介绍已含 AI 卡片摘要（最新）' }
-    const patch = await ghApi(fetchImpl, token, `/repos/${repo.owner}/${repo.repo}`, { method: 'PATCH', body: { description: intro, topics: wantTopics } })
-    if (!patch.ok) return { ok: false, summary: `GitHub 仓库介绍更新失败 HTTP ${patch.status}` }
-    return { ok: true, summary: 'GitHub 仓库介绍已更新为 AI 卡片摘要' }
-  } catch (e) { return { ok: false, summary: 'GitHub 仓库介绍更新失败：' + String(e.message || e) } }
-}
-
 async function ensureAiCard({ project, run, root, fetchImpl, token, runCmd, remote }) {
   const version = run.version
   const rdPath = join(root, 'README.md')
@@ -388,9 +367,7 @@ async function ensureAiCard({ project, run, root, fetchImpl, token, runCmd, remo
   try { readme = readFileSync(rdPath, 'utf8') } catch {}
   const sec = extractAiCardSection(readme)
   if (sec && sec.body.includes(version) && sec.body.length >= 150 && /(功能|Features?)/i.test(sec.body) && /(使用|用法|Usage|How to use)/i.test(sec.body)) {
-    // 每次一键上架都更新 GitHub 仓库介绍（AI 介绍卡摘要），即便 README 卡片已是最新
-    const intro = await syncGithubAiIntro({ project, root, fetchImpl, token, version, cardBody: sec.body })
-    return ev(`ai-card：AI 卡片已就绪（README 中 ${sec.body.length} 字符，含 v${version} 功能与用法）；${intro.summary}`, { exitCode: 0, skipped: true, command: 'README.md' })
+    return ev(`ai-card：AI 卡片已就绪（README 中 ${sec.body.length} 字符，含 v${version} 功能与用法）`, { exitCode: 0, skipped: true, command: 'README.md' })
   }
   let pkg = {}
   try { pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) } catch {}
@@ -427,79 +404,7 @@ async function ensureAiCard({ project, run, root, fetchImpl, token, runCmd, remo
       } catch (e) { pushed = 'GitHub 提交失败：' + String(e.message || e) }
     } else pushed = '无 GitHub 凭据，仅写入发布快照'
   }
-  const intro = await syncGithubAiIntro({ project, root, fetchImpl, token, version, cardBody: card })
-  return ev(`ai-card：已自动${sec ? '更新' : '写入'} AI 卡片（v${version}，${features.length || 1} 项功能 + 使用说明）；${pushed}；${intro.summary}`, { exitCode: 0, command: 'README.md', updated: true })
-}
-
-// 魔搭（ModelScope）数据集「简介」字段：写成 AI 介绍卡摘要（含 AI 卡片 / 功能清单 / 如何使用 / 当前版本）
-async function syncModelscopeIntro({ project, root, io, fetchImpl, intro }) {
-  const token = resolveModelscopeToken(io)
-  if (!token) return { ok: true, skipped: true, summary: '无魔搭令牌，跳过魔搭数据集简介' }
-  const repo = modelscopeRepoFor(project, root, io)
-  try {
-    const cur = await fetchImpl(`https://modelscope.cn/openapi/v1/datasets/${repo}`)
-    if (cur && cur.ok === false) {
-      if (cur.status === 404) return { ok: true, skipped: true, summary: `魔搭仓库 ${repo} 尚未创建，跳过简介同步` }
-      return { ok: false, summary: `魔搭数据集简介读取失败 HTTP ${cur.status}` }
-    }
-    const curJson = typeof cur.json === 'function' ? await cur.json() : null
-    const old = String(curJson?.data?.description || '')
-    // 保留 UNLICENSED 许可提醒（应用图纸库）
-    let next = intro
-    if (old.includes('UNLICENSED') && !intro.includes('UNLICENSED')) next = `${intro} 许可：UNLICENSED（公开可克隆不等同于商业再分发授权，详见 README）。`
-    if (old.trim() === next.trim()) return { ok: true, skipped: true, summary: `魔搭数据集简介已含 AI 卡片（${repo}）` }
-    const patch = await fetchImpl(`https://modelscope.cn/openapi/v1/datasets/${repo}/settings`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ description: next }),
-    })
-    if (patch && patch.ok === false) return { ok: false, summary: `魔搭数据集简介更新失败 HTTP ${patch.status}` }
-    return { ok: true, summary: `魔搭数据集简介已更新为 AI 卡片摘要（${repo}）` }
-  } catch (e) { return { ok: false, summary: '魔搭数据集简介同步失败：' + String(e.message || e) } }
-}
-
-// 「项目介绍」必需步骤：每次一键上架/更新，都把 AI 介绍卡写进各仓库/市场的介绍字段并核验：
-//   - GitHub 仓库 About description（含「AI 卡片（AI Usage Card）」+ ai-card topic）
-//   - 魔搭数据集简介（description）
-//   - npm / npmmirror 的 README（registry readme 需含 AI 卡片）
-//   - 发布前 README 的 AI 卡片必须含当前版本
-// 任一失败 → 步骤 failed（blocking，阻断发布）。
-async function projectIntroSync({ project, root, io, fetchImpl, token, run }) {
-  const version = String(run?.version || '')
-  let readme = ''
-  try { readme = readFileSync(join(root, 'README.md'), 'utf8') } catch {}
-  const sec = extractAiCardSection(readme)
-  if (!sec || !sec.body.includes(version) || sec.body.length < 150) {
-    return ev(`project-intro：README 缺少含当前版本 v${version} 的 AI 卡片（先完成 ai-card 步骤）`, { exitCode: 1, command: 'README.md' })
-  }
-  const intro = buildAiIntroCard({ name: project.name, version, cardBody: sec.body })
-  const notes = []
-  let ok = true
-  // 1) GitHub 仓库介绍（About description）
-  const gh = await syncGithubAiIntro({ project, root, fetchImpl, token, version, cardBody: sec.body })
-  if (!gh.ok) ok = false
-  notes.push(gh.summary)
-  // 2) 魔搭数据集简介
-  const ms = await syncModelscopeIntro({ project, root, io, fetchImpl, intro })
-  if (!ms.ok) ok = false
-  notes.push(ms.summary)
-  // 3) 核验 npm / npmmirror README 里含 AI 卡片
-  const pkg = readPkg(root)
-  if (pkg?.name) {
-    for (const [label, url] of [
-      ['npm', `https://registry.npmjs.org/${pkg.name.replace('/', '%2f')}`],
-      ['npmmirror', `https://registry.npmmirror.com/${pkg.name.replace('/', '%2f')}`],
-    ]) {
-      try {
-        const r = await fetchImpl(url)
-        const j = await r.json()
-        const text = String(j?.readme || '')
-        const has = text.includes('AI 卡片') || text.includes('AI Usage Card')
-        if (!has) { ok = false; notes.push(`${label} README 未见 AI 卡片`) } else notes.push(`${label} README 含 AI 卡片`)
-      } catch { ok = false; notes.push(`${label} README 核验失败`) }
-    }
-  }
-  return ev(`project-intro：项目介绍已同步并核验（${notes.join('；')}）`, { exitCode: ok ? 0 : 1, command: 'project-intro' })
+  return ev(`ai-card：已自动${sec ? '更新' : '写入'} AI 卡片（v${version}，${features.length || 1} 项功能 + 使用说明）；${pushed}`, { exitCode: 0, command: 'README.md', updated: true })
 }
 
 // 一键部署工作流的第一步：确保当前版本的"版本更新说明"写在 CHANGELOG.md / README.md。
@@ -684,9 +589,6 @@ export async function executePublish(action, { project, run, channel, dryRun = t
   }
   if (action === 'ai-card') {
     return ensureAiCard({ project, run, root, fetchImpl, token: resolveGhToken(io), runCmd, remote })
-  }
-  if (action === 'project-intro') {
-    return projectIntroSync({ project, root, run, io, fetchImpl, token: resolveGhToken(io) })
   }
   // 其它动作（itch/docker/web）：需要对应平台凭据，当前保持 dry-run 替代
   return ev(`${meta.label}：真实执行待凭据接入（当前 dry-run 替代）`, { exitCode: 0, dryRun: true })

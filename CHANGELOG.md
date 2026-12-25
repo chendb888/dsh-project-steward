@@ -1,3 +1,18 @@
+## [0.2.26] - 2026-12-25
+
+### Changed
+- **「项目介绍 · AI 介绍卡」改为 工作流步骤 + SKILL 驱动（不写死程序）**：
+  - 撤销 0.2.25 的 `project-intro` auto-publish 硬编码同步实现（不再把 GitHub About / 魔搭简介的摘要文案与调用写死在程序里）。
+  - 一键上架模板（`tpl-deploy-all`、`tpl-dsh-plugin`）的 `project-intro` 改为 blocking 的 **manual** 步骤：`guide` 指向 SKILL「steward-project-intro」，由 AI 按 SKILL 执行；完成后用 `steward_release_manual` 回填 passed。
+  - 新增 **SKILL** `skills/steward-project-intro/SKILL.md`（随包发布，并安装到 `~/.dsh-home/skills/steward-project-intro/SKILL.md`）：写明必须达成的结果（GitHub 仓库 About description + ai-card topic、魔搭数据集简介、npm/npmmirror README、DSH 市场 README 都要有 AI 介绍卡与当前版本）、步骤、接口（gh api / 魔搭 OpenAPI）与注意事项。
+  - 未回填该 manual 步骤前 run 不完成、不生成 release 与 listing（blocking 强制要求每个市场/仓库都写好项目介绍）。
+
+### Removed
+- `project-intro` auto-publish action 及 `buildAiIntroCard` / `syncGithubAiIntro` / `syncModelscopeIntro` / `projectIntroSync` 硬编码函数；`ai-card` 步骤恢复为只负责 README AI 卡片（含当前版本）的校验/更新。
+
+### 验证
+- `verify-project-intro.mjs` 重写：模板 manual/blocking/guide→SKILL、SKILL 内容、无 auto action、manual 执行→回填 passed 全部通过；verify-remote / verify-modelscope 改为「deployAll 停 manual → 回填 → run 完成→自动上架」流程，全部 ALL PASS。
+
 ## [0.2.25] - 2026-12-25
 
 ### Added
