@@ -70,7 +70,7 @@ export class Collector {
       }
       const pkgName = l.pkgName || meta.pkgName || (npmFromPlat && npmFromPlat.name) || undefined
       const repo = l.repo || meta.repo || (ghFromPlat ? ghFromPlat.owner + '/' + ghFromPlat.repo : undefined)
-      return { id: l.id, name: l.platformUrl || l.id, pkgName, repo, healthUrl: l.healthUrl || meta.healthUrl, publishDays: [...publishDays] }
+      return { id: l.id, name: l.platformUrl || l.id, platformUrl: l.platformUrl || '', pkgName, repo, healthUrl: l.healthUrl || meta.healthUrl, publishDays: [...publishDays] }
     })
     let result, lastErr
     for (let attempt = 0; attempt < 3; attempt++) {

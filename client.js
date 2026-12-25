@@ -200,14 +200,15 @@ window.__ModuleLoader__.load({
                 cat === 'plugin-market'
                   ? h('td', { style: { ...T.td, padding: '10px 8px', textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: 700, color: sub }, title: '官方市场统计窗口 ' + (c.marketSinceMs ? new Date(c.marketSinceMs).toISOString().slice(0, 10) : '?') + ' ~ ' + (c.marketUntilMs ? new Date(c.marketUntilMs).toISOString().slice(0, 10) : '?') + '（npm ' + count(c.marketDownloadsNpm || 0) + ' + npmmirror ' + count(c.marketDownloadsNpmmirror || 0) + '；仅参考，不计入合计）' }, count(c.downloads))
                   : numTd(c.downloads || 0),
-                numTd(c.downloadsYesterday || 0, (c.downloadsYesterday || 0) > 0 ? C.listed : sub),
+                // 魔搭只提供累计口径（平台无每日明细接口）→ 昨日显示「—」，不写 0 也不臆造增量
+                cat === 'model-community' ? dashTd : numTd(c.downloadsYesterday || 0, (c.downloadsYesterday || 0) > 0 ? C.listed : sub),
                 cat === 'source-repo' ? h('td', { style: { ...T.td, padding: '10px 8px', textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: 700, color: text }, title: '昨日浏览 ' + count(c.viewsYesterday || 0) }, count(c.views || 0)) : numTd(0),
                 cat === 'source-repo' ? h('td', { style: { ...T.td, padding: '10px 8px', textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: 700, color: text }, title: '昨日克隆 ' + count(c.clonesYesterday || 0) }, count(c.clones || 0)) : numTd(0),
                 cat === 'source-repo' ? h('td', { style: { ...T.td, padding: '10px 8px', textAlign: 'right', cursor: 'pointer' }, title: '点击查看该渠道留言板', onClick: () => setBoard({ projectId: sel.projectId, projectName: sel.name, channelId: c.channelId, channelName: chName(c.channelId) }) },
                   h('span', { style: { color: (c.comments || 0) > 0 ? BRAND : sub, fontWeight: 700, fontVariantNumeric: 'tabular-nums', textDecoration: 'underline dotted', textUnderlineOffset: '2px' } }, count(c.comments))) : numTd(0))
             })))),
         h('div', { style: { fontSize: '10.5px', color: sub, marginTop: '12px', lineHeight: 1.7, padding: '0 2px' } },
-          '下载合计 = npm + npmmirror（npm 含命令行安装；npmmirror 为镜像渠道）。DSH市场 = 官方插件市场的统计快照（= npm + npmmirror，同一份下载的另一种展示），只显示参考、不计入下载合计。昨日：npm = npm last-day；npmmirror = npmmirror last-day；DSH市场昨日 = npm 昨日 + npmmirror 昨日（参考）；GitHub 无下载指标，昨日显示 0，昨日浏览/克隆见鼠标悬停提示；均约 1 天延迟。浏览/克隆/留言来自 GitHub；渠道本身不提供的指标统一显示 0（不是缺失）。')))
+          '下载合计 = npm + npmmirror + 魔搭（npm 含命令行安装；npmmirror 为镜像渠道；魔搭=ModelScope 国内镜像仓库的下载计数）。DSH市场 = 官方插件市场的统计快照（= npm + npmmirror，同一份下载的另一种展示），只显示参考、不计入下载合计。昨日：npm = npm last-day；npmmirror = npmmirror last-day；DSH市场昨日 = npm 昨日 + npmmirror 昨日（参考）；魔搭只提供累计下载（平台无每日明细接口），昨日显示「—」；GitHub 无下载指标，昨日显示 0，昨日浏览/克隆见鼠标悬停提示；均约 1 天延迟。浏览/克隆/留言来自 GitHub；渠道本身不提供的指标统一显示 0（不是缺失）。')))
       return h('div', { style: T.panel },
         h('div', { style: T.panelTitle }, '📊 销售统计（各商品运营情况）', h('span', { style: { fontSize: '11px', color: sub, marginLeft: 'auto' } }, '点击商品行打开分渠道详情')),
         sorted.length === 0 ? h('div', { style: { color: sub, fontSize: '12px' } }, '暂无采集数据。') :
@@ -270,6 +271,7 @@ window.__ModuleLoader__.load({
         ['downloads', '下载合计', BRAND],
         ['npm', 'npm', '#5b6cff'],
         ['npmmirror', 'npmmirror', '#22a06b'],
+        ['modelscope', '魔搭', '#b06bff'],
         ['views', '浏览', '#0ea5e9'],
         ['clones', '克隆', '#a855f7'],
       ]
@@ -284,7 +286,7 @@ window.__ModuleLoader__.load({
       const proj = pid === 'all' ? null : (trend.perProject || []).find(p => p.projectId === pid)
       const series = (proj ? proj.series : trend.series) || []
       const sel = METRICS.find(m => m[0] === metric) || METRICS[0]
-      const sums = proj ? proj.sums : { downloads: trend.summary.downloads7, npm: trend.summary.npm, npmmirror: trend.summary.npmmirror, market: trend.summary.market, views: trend.summary.views, clones: trend.summary.clones }
+      const sums = proj ? proj.sums : { downloads: trend.summary.downloads7, npm: trend.summary.npm, npmmirror: trend.summary.npmmirror, modelscope: trend.summary.modelscope, market: trend.summary.market, views: trend.summary.views, clones: trend.summary.clones }
       const prevSums = proj ? proj.previous : trend.previous
       const curVal = Number(sums[metric]) || 0
       const prevVal = Number((prevSums || {})[metric]) || 0
@@ -352,17 +354,17 @@ window.__ModuleLoader__.load({
         h('div', { style: { border: '1px solid ' + border, borderRadius: '10px', padding: '8px 8px 4px', background: layer2, marginBottom: '12px' } }, chart),
         h('div', { style: { border: '1px solid ' + border, borderRadius: '10px', overflow: 'auto' } },
           h('table', { style: { ...T.table, minWidth: '640px' } },
-            h('thead', null, h('tr', null, ['日期', '下载合计', 'npm', 'npmmirror', 'DSH市场', '浏览', '克隆', '留言'].map((x, i) => h('th', { key: x, style: { ...T.th, textAlign: i === 0 ? 'left' : 'right', fontSize: '11px' } }, x)))),
+            h('thead', null, h('tr', null, ['日期', '下载合计', 'npm', 'npmmirror', '魔搭', 'DSH市场', '浏览', '克隆', '留言'].map((x, i) => h('th', { key: x, style: { ...T.th, textAlign: i === 0 ? 'left' : 'right', fontSize: '11px' } }, x)))),
             h('tbody', null, series.map(r => h('tr', { key: r.date },
               tdCell(r.date, true),
               tdCell(count(r.downloads), false, { fontWeight: 700, color: BRAND }),
-              tdCell(count(r.npm)), tdCell(count(r.npmmirror)), tdCell(count(r.market)),
+              tdCell(count(r.npm)), tdCell(count(r.npmmirror)), tdCell(count(r.modelscope)), tdCell(count(r.market)),
               tdCell(count(r.views)), tdCell(count(r.clones)), tdCell(count(r.comments))))),
             h('tfoot', null, h('tr', null,
               tdCell('合计', true, { fontWeight: 700 }),
-              ['downloads', 'npm', 'npmmirror', 'market', 'views', 'clones', 'comments'].map(k => tdCell(count(tableSum(k)), false, { fontWeight: 700, color: k === 'downloads' ? BRAND : text })))))),
+              ['downloads', 'npm', 'npmmirror', 'modelscope', 'market', 'views', 'clones', 'comments'].map(k => tdCell(count(tableSum(k)), false, { fontWeight: 700, color: k === 'downloads' ? BRAND : text })))))),
         h('div', { style: { fontSize: '10.5px', color: sub, marginTop: '8px', lineHeight: 1.7 } },
-          '每日新增：下载合计 = npm + npmmirror（DSH市场 = 同一份数据的市场快照参考，不重复计入）；npm / npmmirror 来自官方 range 数据（失败时回退台账「昨日」值）；GitHub 浏览/克隆为每日新增；留言为当日累计快照。切换指标查看各渠道曲线，勾选「累计曲线」查看累计增长。'))
+          '每日新增：下载合计 = npm + npmmirror + 魔搭（DSH市场 = 同一份数据的市场快照参考，不重复计入）；npm / npmmirror 来自官方 range 数据（失败时回退台账「昨日」值）；魔搭来自采集台账快照（平台只提供累计下载，每日新增按相邻两日快照差值计算，单次采集当日记 0）；GitHub 浏览/克隆为每日新增；留言为当日累计快照。切换指标查看各渠道曲线，勾选「累计曲线」查看累计增长。'))
     }
 
     function Dashboard({ data, trendStatus, reload, goShelf, goVersions }) {
@@ -375,7 +377,7 @@ window.__ModuleLoader__.load({
       const revenue = metric('revenue')
       const stats = [
         { label: '在售商品', value: count(listed), note: count(listedListings) + ' 条渠道上架记录', icon: '🏪', color: BRAND },
-        { label: '下载', period: '近 30 天', value: count(metric('downloadsCumulative', 'downloads') ?? data.summary?.totals?.downloads), delta: metric('downloadsYesterday') ?? null, deltaLabel: '最近报告日', note: 'npm 下载量（含命令行安装）', icon: '⬇️', color: '#5b6cff' },
+        { label: '下载', period: '累计', value: count(metric('downloadsCumulative', 'downloads') ?? data.summary?.totals?.downloads), delta: metric('downloadsYesterday') ?? null, deltaLabel: '最近报告日', note: 'npm + npmmirror + 魔搭（DSH市场为同口径快照，不重复计入）', icon: '⬇️', color: '#5b6cff' },
         { label: '浏览', period: '近 14 天', value: count(metric('views')), delta: metric('viewsYesterday') ?? null, deltaLabel: '昨日增加', icon: '👁️', color: '#0ea5e9' },
         { label: '留言', value: count(metric('comments')), note: '克隆 ' + count(metric('clones')) + ' · 昨日 ' + change(metric('clonesYesterday')), icon: '💬', color: '#22a06b' },
         { label: '累计收入', value: revenue == null ? '0' : money(revenue), icon: '💰', color: '#f5a623' },

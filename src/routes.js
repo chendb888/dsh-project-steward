@@ -49,7 +49,14 @@ export function registerRoutes(ctx, service) {
       const metrics = service.store.list('metrics').filter(m => m.projectId === p.id)
       const latest = latestByChannel(metrics)
       const sum = { downloads: 0, views: 0, comments: 0, revenue: 0 }
-      for (const m of latest) { sum.downloads += m.metrics.downloads || 0; sum.views += m.metrics.views || 0; sum.comments += m.metrics.comments || 0; sum.revenue += m.metrics.revenue || 0 }
+      for (const m of latest) {
+        // DSH市场统计快照 = npm + npmmirror（官方市场口径），只是参考视图，不计入商品下载合计
+        if (service.store.get('channels', m.channelId)?.category === 'plugin-market') continue
+        sum.downloads += m.metrics.downloads || 0
+        sum.views += m.metrics.views || 0
+        sum.comments += m.metrics.comments || 0
+        sum.revenue += m.metrics.revenue || 0
+      }
       const rels = service.store.list('releases').filter(r => r.projectId === p.id)
       const lastRelease = (p.currentVersion && rels.find(r => r.version === p.currentVersion)) || rels.slice().sort((a, b) => String(b.releasedAt || '').localeCompare(String(a.releasedAt || '')))[0]
       return { ...p, listings, metrics: sum, lastRelease, channels: listings.map(l => ({ channelId: l.channelId, status: l.status, platformUrl: l.platformUrl })) }

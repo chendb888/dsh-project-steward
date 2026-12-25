@@ -101,7 +101,9 @@ export class WebsiteMgr {
         const cur = latestByCh[m.channelId]
         if (!cur || (m.date || '') > (cur.date || '') || ((m.date || '') === (cur.date || '') && (m.at || '') > (cur.at || ''))) latestByCh[m.channelId] = m
       }
-      const sum = k => Object.values(latestByCh).reduce((a, m) => a + (m.metrics[k] || 0), 0)
+      // DSH市场统计快照 = npm + npmmirror（官方市场口径），只是参考视图，不计入下载合计
+      const counted = Object.values(latestByCh).filter(m => this.store.get('channels', m.channelId)?.category !== 'plugin-market')
+      const sum = k => counted.reduce((a, m) => a + (m.metrics[k] || 0), 0)
       const metrics = { downloads: sum('downloads'), views: sum('views'), comments: sum('comments'), revenue: sum('revenue') }
       const rel = this.store.list('releases').filter(r => r.projectId === p.id).sort((a, b) => b.releasedAt.localeCompare(a.releasedAt))[0]
       items.push({

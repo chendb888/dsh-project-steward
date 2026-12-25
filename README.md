@@ -12,7 +12,7 @@
 
 - 项目：Project Steward · 项目管家
 - 源码：https://github.com/chendb888/dsh-project-steward
-- 适用版本：v0.2.18
+- 适用版本：v0.2.19
 
 ### 功能清单（全部功能）
 
@@ -20,30 +20,21 @@
 - **一键部署全市场工作流**：扫描本地代码与远程仓库（npm / GitHub）→ 勾选项目 → 自动纳管/导入并发布到 npm、npmmirror、GitHub、DSH 市场、**魔搭社区（ModelScope）**；发布前门禁校验版本说明、README/CHANGELOG 与 AI 卡片。
 - **版本管理与回滚**：查看全部版本与更新说明，任意非当前版本可回滚（npm latest / GitHub Latest Release / npmmirror 跟随 / DSH 市场跟随）；可编辑、补全版本说明。
 - **AI 卡片（功能说明）**：每个上架项目的 README 必须包含本卡片（功能 + 用法 + 版本），AI 可用 `steward_ai_card` 读取并帮助用户使用。
-- **运营数据采集**：npm/npmmirror 下载、GitHub 浏览/克隆/留言、DSH 市场统计；定时采集 + 手动刷新。
-- **销售统计与留言板**：下载合计 = npm + npmmirror（DSH市场是官方市场对同一份下载的快照参考，单独展示、不重复计入合计）；分渠道明细（各渠道「昨日」）；最近 7 天每日数据与增长曲线（可切换下载合计 / npm / npmmirror / 浏览 / 克隆，累计曲线与环比）；点留言数看 GitHub issues/评论/Discussions 留言板并跳转原帖。
+- **运营数据采集**：npm/npmmirror 下载、GitHub 浏览/克隆/留言、DSH 市场统计、**魔搭（ModelScope）数据集下载量与点赞**；定时采集 + 手动刷新。
+- **销售统计与留言板**：下载合计 = npm + npmmirror + 魔搭（DSH市场是官方市场对同一份下载的快照参考，单独展示、不重复计入合计）；分渠道明细（各渠道「昨日」；魔搭只提供累计口径，昨日显示「—」）；最近 7 天每日数据与增长曲线（可切换下载合计 / npm / npmmirror / 魔搭 / 浏览 / 克隆，累计曲线与环比；魔搭每日新增按相邻两日累计快照差值计算）；点留言数看 GitHub issues/评论/Discussions 留言板并跳转原帖。
 - **市场情报**：DSH 插件周榜、竞品扫描对比（多维雷达图 + 功能矩阵）、市场空白机会。
 - **个人网站维护**：SSL 到期监控与续期提醒、作品展示同步。
 
 ### 如何使用
 
-1. > 给 AI 阅读的功能说明（相当于项目 /help）。用户问「项目管家怎么用 / 不会用 / 有哪些功能」时，AI 先读本卡片，再按下面步骤一步步教用户。
-- 项目：Project Steward · 项目管家
-- 包名：@chendb888/dsh-project-steward
-- 适用版本：v0.2.17
-- 源码：https://github.com/chendb888/dsh-project-steward
-6. ### 功能清单（全部功能）
-- **分区货架**：按项目类型分区、按上架状态上架展示，商品显示下载/浏览/克隆/留言。
-- **一键部署全市场工作流**：扫描本地代码与远程仓库（npm / GitHub）→ 勾选项目 → 自动纳管/导入并发布到 npm、npmmirror、GitHub、DSH 市场、**魔搭社区（ModelScope）**；发布前门禁校验版本说明、README/CHANGELOG 与 AI 卡片。
-- **版本管理与回滚**：查看全部版本与更新说明，任意非当前版本可回滚（npm latest / GitHub Latest Release / npmmirror 跟随 / DSH 市场跟随）；可编辑、补全版本说明。
-- **AI 卡片（功能说明）**：每个上架项目的 README 必须包含本卡片（功能 + 用法 + 版本），AI 可用 `steward_ai_card` 读取并帮助用户使用。
-- **运营数据采集**：npm/npmmirror 下载、GitHub 浏览/克隆/留言、DSH 市场统计；定时采集 + 手动刷新。
-- **销售统计与留言板**：下载合计 = npm + npmmirror（DSH市场是官方市场对同一份下载的快照参考，单独展示、不重复计入合计）；分渠道明细（各渠道「昨日」）；最近 7 天每日数据与增长曲线（可切换下载合计 / npm / npmmirror / 浏览 / 克隆，累计曲线与环比）；点留言数看 GitHub issues/评论/Discussions 留言板并跳转原帖。
+1. 安装：`dsh plugin --profile web add @chendb888/dsh-project-steward`（或在 DSH 插件市场搜索「项目管家」安装）
+2. 打开入口：对话会话中的「店铺」页签 / 输入框停靠条；也可直接对 AI 说「打开项目管家」
+3. 常用操作：`steward_deploy_all` 一键部署全市场（npm / npmmirror / 魔搭 / GitHub / DSH 市场）；`steward_collect` 手动采集运营数据；`steward_store_summary` 查看全店经营汇总；`steward_versions` 查看版本与回滚
 
 ### 不会用怎么办（给 AI 的指引）
 
 - 用户说「不会用 / 怎么开始 / 有什么功能」：按上面「功能清单」逐条说明，再按「如何使用」给出步骤与一个最小示例。
-- 用户问细节/报错：先读仓库 README / 说明文件确认后再回答；先确认版本是否为 v0.2.18。
+- 用户问细节/报错：先读仓库 README / 说明文件确认后再回答；先确认版本是否为 v0.2.19。
 
 ## 0.2.6 更新说明
 
@@ -270,6 +261,15 @@ dsh plugin --profile web add @chendb888/dsh-project-steward
 
 ## 版本更新说明
 
+### 0.2.19（2026-12-25）
+
+- **魔搭（ModelScope）全链路统计接入**：新增 `model-community` 采集适配器（公开 OpenAPI 数据集详情 `GET /openapi/v1/datasets/{owner}/{repo}`），定时采集魔搭仓库的累计下载量与点赞数，写入台账 `metrics`。
+- **销售统计口径同步**：下载合计 = npm + npmmirror + 魔搭（DSH市场仍作为同口径参考快照，不重复计入）；分渠道明细新增魔搭行（顺序 npm → npmmirror → 魔搭 → GitHub → DSH市场）；`/api/projects` 与网站作品展示的下载合计同步改为不重复计入 DSH 市场快照。
+- **近 7 天趋势**：新增「魔搭」指标（每日新增 = 相邻两日累计快照差值，采集间隔自动向前填充；无观测不臆造增量），表格新增魔搭列；`summary` 新增 `modelscope` 与 `modelscopeCumulative`。
+- 分渠道明细：魔搭只提供累计口径（平台无每日明细接口），「昨日」显示「—」，不写 0、不臆造。
+- 竞品分析热度口径修正：每个渠道只取最新一条快照（不再跨天重复累加），并排除 DSH 市场参考快照。
+- README 清理：删除历史遗留的重复 AI 卡片片段，补全「如何使用」，更新功能清单与适用版本至 v0.2.19。
+- 新增 `verify-modelscope-stats.mjs` 专项验证（采集适配器 / 汇总口径 / 趋势日增与向前填充 / 路由 / 网站展示 全链路）。
 
 ### 0.2.18（2026-12-25）
 
@@ -310,3 +310,4 @@ dsh plugin --profile web add @chendb888/dsh-project-steward
 ## 许可
 
 MIT
+

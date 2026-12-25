@@ -1,3 +1,14 @@
+## [0.2.19] - 2026-12-25
+
+### Added
+- **魔搭（ModelScope）全链路统计接入**：新增 `model-community` 采集适配器（公开 OpenAPI `GET https://modelscope.cn/openapi/v1/datasets/{owner}/{repo}`），定时采集魔搭仓库累计下载量与点赞数写入台账 `metrics`；`/api/summary`、`/api/projects`、`/api/trend`、网站作品展示全部联动。
+- **近 7 天趋势新增「魔搭」指标**：每日新增 = 相邻两日累计快照差值（采集间隔向前填充；无观测不臆造增量）；`summary` 新增 `modelscope` / `modelscopeCumulative`；表格新增魔搭列；`verify-modelscope-stats.mjs` 专项验证。
+
+### Changed
+- 下载合计 = npm + npmmirror + 魔搭（DSH市场仍为同口径参考快照、不重复计入）；分渠道明细新增魔搭行（顺序 npm → npmmirror → 魔搭 → GitHub → DSH市场）；魔搭只提供累计口径，分渠道明细「昨日」显示「—」。
+- `/api/projects` 与网站作品展示的下载合计改为同样不重复计入 DSH 市场快照；竞品分析热度口径修正为每渠道最新快照、排除 DSH 市场参考快照。
+- README 清理历史遗留的重复 AI 卡片片段、补全「如何使用」，功能清单与适用版本更新至 v0.2.19。
+
 ## [0.2.18] - 2026-12-25
 
 ### Added

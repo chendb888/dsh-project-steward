@@ -488,7 +488,8 @@ export class StewardService {
     const metrics = this.store.list('metrics')
     const totals = { downloads: 0, views: 0, comments: 0, revenue: 0, downloadsCumulative: 0, downloadsYesterday: 0, organicYesterday: 0, viewsYesterday: 0, clones: 0, clonesYesterday: 0 }
     const perProject = []
-    const chOrder = ['npm-registry', 'mirror', 'source-repo', 'plugin-market']
+    // 固定渠道顺序：npm → npmmirror → 魔搭(国内镜像) → GitHub → DSH市场
+    const chOrder = ['npm-registry', 'mirror', 'model-community', 'source-repo', 'plugin-market']
     const rank = {}
     const catById = {}
     for (const c of this.store.list('channels')) { const i = chOrder.indexOf(c.category); rank[c.id] = i < 0 ? 90 : i; catById[c.id] = c.category }
@@ -500,7 +501,8 @@ export class StewardService {
       for (const m of latest) {
         const x = m.metrics
         const cat = catById[m.channelId]
-        // DSH市场的 downloads 是官方市场快照 = npm + npmmirror，只是参考视图，不计入下载合计（否则同一份下载算两次）
+        // DSH市场的 downloads 是官方市场快照 = npm + npmmirror，只是参考视图，不计入下载合计（否则同一份下载算两次）；
+        // 魔搭（model-community）是独立的国内分发渠道（平台自己的下载计数），计入合计，与 npm/npmmirror 并列展示
         const counted = cat !== 'plugin-market'
         if (counted) {
           sum.downloads += x.downloads || 0
@@ -593,7 +595,9 @@ export class StewardService {
         (repo && token) ? fetchTraffic(repo, 'clones') : Promise.reject(new Error('no-repo-token')),
       ])
       // 台账回退：历史行里的昨日值（npm / npmmirror / GitHub）
-      const ledger = { npm: {}, mirror: {}, views: {}, clones: {}, comments: {} }
+      const ledger = { npm: {}, mirror: {}, modelscope: {}, views: {}, clones: {}, comments: {} }
+      // 魔搭为累计口径：按采集日期记录快照，并尽量补齐中间日期（沿用最近一次已知值）
+      const modelscopeDays = []
       for (const r of this.store.list('metrics').filter(m => m.projectId === p.id)) {
         const cat = catOf(r.channelId)
         const x = r.metrics || {}
@@ -603,6 +607,9 @@ export class StewardService {
         } else if (cat === 'mirror' && Number.isFinite(x.downloadsYesterday)) {
           const day = x.downloadsLastDayMs ? isoDay(new Date(x.downloadsLastDayMs)) : addDays(r.date, -1)
           ledger.mirror[day] = n0(x.downloadsYesterday)
+        } else if (cat === 'model-community' && Number.isFinite(x.downloads)) {
+          const day = r.date || todayUTC
+          modelscopeDays.push([day, n0(x.downloads)])
         } else if (cat === 'source-repo') {
           if (Number.isFinite(x.viewsYesterday)) ledger.views[addDays(r.date, -1)] = n0(x.viewsYesterday)
           if (Number.isFinite(x.clonesYesterday)) ledger.clones[addDays(r.date, -1)] = n0(x.clonesYesterday)
@@ -615,35 +622,56 @@ export class StewardService {
       const clonesMap = clonesRes.status === 'fulfilled' ? clonesRes.value : ledger.clones
       const cDays = Object.keys(ledger.comments).sort()
       const commentFor = day => { let v = 0; for (const k of cDays) { if (k <= day) v = ledger.comments[k]; else break } return v }
+      // 魔搭：平台只给累计口径。把观测值向前填充成「每个日期最近一次已知累计」，每日新增 = 该日累计 - 前一日累计；
+      // 没有任何已知观测时为 null（不臆造增量）；采集日之前没有观测 → 该日无新增（0）。
+      const msObs = modelscopeDays.slice().sort((a, b) => a[0].localeCompare(b[0]))
+      const msSeen = {}
+      for (const [day, v] of msObs) msSeen[day] = v
+      const msDays = Object.keys(msSeen).sort()
+      const msCumAt = day => {
+        let v = null
+        for (const d of msDays) { if (d <= day) v = msSeen[d]; else break }
+        return v
+      }
+      const msDaily = day => {
+        const today = msCumAt(day), prev = msCumAt(addDays(day, -1))
+        if (today == null || prev == null) return 0
+        return Math.max(0, today - prev)
+      }
+      const msCum = day => msCumAt(day) ?? 0
       const rowOf = day => {
         const npm = n0(npmMap[day]), mirror = n0(mirMap[day]), market = npm + mirror
-        // downloads 合计只算 npm + npmmirror；market 是同一份数据的参考视图
-        return { date: day, npm, npmmirror: mirror, market, downloads: npm + mirror, views: n0(viewsMap[day]), clones: n0(clonesMap[day]), comments: commentFor(day) }
+        const modelscope = msDaily(day)
+        // downloads 合计 = npm + npmmirror + 魔搭；market 是同一份数据的参考视图
+        return { date: day, npm, npmmirror: mirror, modelscope, market, downloads: npm + mirror + modelscope, views: n0(viewsMap[day]), clones: n0(clonesMap[day]), comments: commentFor(day) }
       }
       const series = dates.map(rowOf)
       const sumOf = (arr, k) => arr.reduce((a, r) => a + n0(r[k]), 0)
-      const sums = { downloads: sumOf(series, 'downloads'), npm: sumOf(series, 'npm'), npmmirror: sumOf(series, 'npmmirror'), market: sumOf(series, 'market'), views: sumOf(series, 'views'), clones: sumOf(series, 'clones') }
+      const sums = { downloads: sumOf(series, 'downloads'), npm: sumOf(series, 'npm'), npmmirror: sumOf(series, 'npmmirror'), modelscope: sumOf(series, 'modelscope'), market: sumOf(series, 'market'), views: sumOf(series, 'views'), clones: sumOf(series, 'clones') }
       const prevSeries = prevDates.map(rowOf)
-      const previous = { downloads: sumOf(prevSeries, 'downloads'), npm: sumOf(prevSeries, 'npm'), npmmirror: sumOf(prevSeries, 'npmmirror'), market: sumOf(prevSeries, 'market'), views: sumOf(prevSeries, 'views'), clones: sumOf(prevSeries, 'clones') }
+      const previous = { downloads: sumOf(prevSeries, 'downloads'), npm: sumOf(prevSeries, 'npm'), npmmirror: sumOf(prevSeries, 'npmmirror'), modelscope: sumOf(prevSeries, 'modelscope'), market: sumOf(prevSeries, 'market'), views: sumOf(prevSeries, 'views'), clones: sumOf(prevSeries, 'clones') }
       const growthPct = previous.downloads > 0 ? Math.round(((sums.downloads - previous.downloads) / previous.downloads) * 1000) / 10 : null
       return {
         projectId: p.id, name: p.name, series, sums, previous,
+        modelscopeCumulative: msCum(todayUTC) ?? msCum(end),
         growthPct,
-        sources: { npm: npmRes.status === 'fulfilled' ? 'api' : 'ledger', npmmirror: mirRes.status === 'fulfilled' ? 'api' : 'ledger', github: (viewsRes.status === 'fulfilled' && clonesRes.status === 'fulfilled') ? 'api' : 'ledger' },
+        sources: { npm: npmRes.status === 'fulfilled' ? 'api' : 'ledger', npmmirror: mirRes.status === 'fulfilled' ? 'api' : 'ledger', modelscope: msObs.length ? 'ledger' : 'none', github: (viewsRes.status === 'fulfilled' && clonesRes.status === 'fulfilled') ? 'api' : 'ledger' },
       }
     }))
 
     const totalsSeries = dates.map((day, i) => {
-      const row = { date: day, npm: 0, npmmirror: 0, market: 0, downloads: 0, views: 0, clones: 0, comments: 0 }
-      for (const pp of perProject) for (const k of ['npm', 'npmmirror', 'market', 'downloads', 'views', 'clones', 'comments']) row[k] += n0(pp.series[i]?.[k])
+      const row = { date: day, npm: 0, npmmirror: 0, modelscope: 0, market: 0, downloads: 0, views: 0, clones: 0, comments: 0 }
+      for (const pp of perProject) for (const k of ['npm', 'npmmirror', 'modelscope', 'market', 'downloads', 'views', 'clones', 'comments']) row[k] += n0(pp.series[i]?.[k])
       return row
     })
     const sum = k => totalsSeries.reduce((a, r) => a + n0(r[k]), 0)
-    const previous = { downloads: 0, npm: 0, npmmirror: 0, market: 0, views: 0, clones: 0 }
+    const previous = { downloads: 0, npm: 0, npmmirror: 0, modelscope: 0, market: 0, views: 0, clones: 0 }
     for (const p of perProject) for (const k of Object.keys(previous)) previous[k] += n0(p.previous?.[k])
     const peak = totalsSeries.reduce((best, r) => (r.downloads > (best?.downloads ?? -1) ? r : best), null)
     const summary = {
-      downloads7: sum('downloads'), npm: sum('npm'), npmmirror: sum('npmmirror'), market: sum('market'), views: sum('views'), clones: sum('clones'),
+      downloads7: sum('downloads'), npm: sum('npm'), npmmirror: sum('npmmirror'), modelscope: sum('modelscope'), market: sum('market'), views: sum('views'), clones: sum('clones'),
+      modelscopeCumulative: perProject.reduce((a, p) => a + n0(p.modelscopeCumulative), 0),
+      github: perProject.some(p => p.sources?.github === 'api') ? 'api' : 'ledger',
       previous7: previous.downloads,
       growthPct: previous.downloads > 0 ? Math.round(((sum('downloads') - previous.downloads) / previous.downloads) * 1000) / 10 : null,
       avg: Math.round((sum('downloads') / n) * 10) / 10,

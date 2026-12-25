@@ -249,6 +249,36 @@ export const adapters = {
       return { metrics, comments: [], payments: [] }
     },
   },
+  // 魔搭（ModelScope）国内镜像仓库：调用公开 OpenAPI 数据集详情。
+  // 平台目前只提供累计口径（downloads / likes），没有每日明细接口 → 只写累计值，不写 downloadsYesterday（按 0 展示），
+  // 也不参与「近 7 天每日新增」求和（避免把累计值当成每日值重复相加）。
+  'model-community': {
+    channelCategory: 'model-community',
+    async fetch(listings, credRef, io = {}) {
+      const f = io.fetch || defaultFetch
+      const metrics = {}
+      for (const l of listings) {
+        // 商品名：优先从 listing 平台地址解析 owner/repo，其次回退默认仓库名
+        const repo = modelscopeRepoFromUrl(l.platformUrl || l.repo) || io.modelscopeRepo || process.env.STEWARD_MODELSCOPE_REPO || 'chendb/dsh-project-steward'
+        try {
+          const r = await f(`https://modelscope.cn/openapi/v1/datasets/${repo}`)
+          const j = await r.json()
+          const d = j?.data || j?.Data
+          if (!d) { metrics[l.id] = {}; continue }
+          const downloads = Number.isFinite(Number(d.downloads)) ? Number(d.downloads) : 0
+          const likes = Number.isFinite(Number(d.likes)) ? Number(d.likes) : 0
+          metrics[l.id] = { downloads, downloadsRaw: downloads, stars: likes, modelscopeLikes: likes, downloadsYesterday: 0 }
+        } catch { metrics[l.id] = {} }
+      }
+      return { metrics, comments: [], payments: [] }
+    },
+  },
+}
+
+// 从魔搭数据集地址解析 owner/repo：https://modelscope.cn/datasets/chendb/dsh-project-steward
+export function modelscopeRepoFromUrl(url) {
+  const m = /^https?:\/\/(?:www\.)?modelscope\.cn\/(?:datasets|models)\/([^/\s]+)\/([^/\s#?]+)/i.exec(String(url || '').trim())
+  return m ? `${m[1]}/${m[2]}` : null
 }
 
 export function adapterFor(category) { return adapters[category] || null }

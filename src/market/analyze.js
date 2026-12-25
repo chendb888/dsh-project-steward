@@ -38,10 +38,13 @@ export class Market {
       stars: c.stars, downloads: c.downloads, price: c.price, lastUpdate: c.lastUpdate || c.date,
       features: c.features || c.tags || [], tags: c.tags || [], rating: c.rating, fetchedAt: c.fetchedAt || now(),
     }))
-    // 本项目热度（取最新 metrics）
+    // 本项目热度（每渠道取最新一条快照，避免把同一渠道多天的累计值重复相加；DSH市场快照仅供参考不重复计入）
     const ms = this.store.list('metrics').filter(m => m.projectId === projectId)
-    const myStars = ms.reduce((a, m) => a + (m.metrics.views || 0), 0)
-    const myDownloads = ms.reduce((a, m) => a + (m.metrics.downloads || 0), 0)
+    const latestByCh = new Map()
+    for (const m of ms) { const cur = latestByCh.get(m.channelId); if (!cur || m.date > cur.date) latestByCh.set(m.channelId, m) }
+    const counted = [...latestByCh.values()].filter(m => this.store.get('channels', m.channelId)?.category !== 'plugin-market')
+    const myStars = counted.reduce((a, m) => a + (m.metrics.views || 0), 0)
+    const myDownloads = counted.reduce((a, m) => a + (m.metrics.downloads || 0), 0)
     const compStars = median(competitors.map(c => c.stars || 0))
     const compDownloads = median(competitors.map(c => c.downloads || 0))
     // 多维评分（0–1，缺失标 unknown→0.5 中性，不臆断）
