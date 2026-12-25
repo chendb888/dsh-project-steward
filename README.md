@@ -6,16 +6,16 @@
 
 > 像经营百货商店一样管理你全部**软件项目**的发布、上架与运营。一个 DSH 插件：分区货架看板 + 全自动发布 + 版本管理与回滚 + 定时运营采集 + 市场竞品情报 + 全项目文档标准。
 
-## AI 卡片（AI Usage Card）
+## AI 卡片（AI Usage Card） · Project Steward · 项目管家
 
-> 给 AI 阅读的功能说明（相当于项目 /help）。用户问「项目管家怎么用 / 不会用 / 有哪些功能」时，AI 先读本卡片，再按下面步骤一步步教用户。
+> 给 AI 阅读的功能与用法说明（类似项目 /help）。当用户问「Project Steward · 项目管家 怎么用 / 不会用 / 有哪些功能」时，AI 先读本卡片，再按下面步骤教用户。
 
 - 项目：Project Steward · 项目管家
-- 包名：@chendb888/dsh-project-steward
-- 适用版本：v0.2.17
 - 源码：https://github.com/chendb888/dsh-project-steward
+- 适用版本：v0.2.18
 
 ### 功能清单（全部功能）
+
 - **分区货架**：按项目类型分区、按上架状态上架展示，商品显示下载/浏览/克隆/留言。
 - **一键部署全市场工作流**：扫描本地代码与远程仓库（npm / GitHub）→ 勾选项目 → 自动纳管/导入并发布到 npm、npmmirror、GitHub、DSH 市场、**魔搭社区（ModelScope）**；发布前门禁校验版本说明、README/CHANGELOG 与 AI 卡片。
 - **版本管理与回滚**：查看全部版本与更新说明，任意非当前版本可回滚（npm latest / GitHub Latest Release / npmmirror 跟随 / DSH 市场跟随）；可编辑、补全版本说明。
@@ -26,15 +26,24 @@
 - **个人网站维护**：SSL 到期监控与续期提醒、作品展示同步。
 
 ### 如何使用
-1. 安装：`dsh plugin --profile web add @chendb888/dsh-project-steward`
-2. 打开：在 DSH 对话界面的「我的店铺」页签打开（或直接对 AI 说「打开项目管家」）。
-3. 常用操作：
-   - 发布/同步：顶部「🚀 一键部署全市场」→ 扫描 → 勾选项目 → 部署（会同步到魔搭社区，需配置魔搭令牌：环境变量 STEWARD_MODELSCOPE_TOKEN 或 STEWARD_MODELSCOPE_TOKEN_FILE 指向令牌文件）。
-   - 魔搭国内镜像：https://modelscope.cn/datasets/chendb/dsh-project-steward （版本由 GitHub 管理，发布流水线自动同步）。
-   - 看数据：店铺概况「销售统计」；点商品行看分渠道明细；点留言数打开留言板。
-   - 版本管理：左侧「🧬 版本管理」看版本/说明/回滚；AI 卡片在版本管理页顶部展示，可展开检查（发布时 AI 会自动生成/更新 README 里的 AI 卡片，无需单独操作）。
-4. 不会用怎么办（给 AI 的指引）：调用 `steward_ai_card` 读取本项目卡片 → 按「功能清单」逐条说明 → 按「如何使用」给出步骤与示例；需要发布/回滚时用 `steward_deploy_all` / `steward_versions` / `steward_rollback`。
 
+1. > 给 AI 阅读的功能说明（相当于项目 /help）。用户问「项目管家怎么用 / 不会用 / 有哪些功能」时，AI 先读本卡片，再按下面步骤一步步教用户。
+- 项目：Project Steward · 项目管家
+- 包名：@chendb888/dsh-project-steward
+- 适用版本：v0.2.17
+- 源码：https://github.com/chendb888/dsh-project-steward
+6. ### 功能清单（全部功能）
+- **分区货架**：按项目类型分区、按上架状态上架展示，商品显示下载/浏览/克隆/留言。
+- **一键部署全市场工作流**：扫描本地代码与远程仓库（npm / GitHub）→ 勾选项目 → 自动纳管/导入并发布到 npm、npmmirror、GitHub、DSH 市场、**魔搭社区（ModelScope）**；发布前门禁校验版本说明、README/CHANGELOG 与 AI 卡片。
+- **版本管理与回滚**：查看全部版本与更新说明，任意非当前版本可回滚（npm latest / GitHub Latest Release / npmmirror 跟随 / DSH 市场跟随）；可编辑、补全版本说明。
+- **AI 卡片（功能说明）**：每个上架项目的 README 必须包含本卡片（功能 + 用法 + 版本），AI 可用 `steward_ai_card` 读取并帮助用户使用。
+- **运营数据采集**：npm/npmmirror 下载、GitHub 浏览/克隆/留言、DSH 市场统计；定时采集 + 手动刷新。
+- **销售统计与留言板**：下载合计 = npm + npmmirror（DSH市场是官方市场对同一份下载的快照参考，单独展示、不重复计入合计）；分渠道明细（各渠道「昨日」）；最近 7 天每日数据与增长曲线（可切换下载合计 / npm / npmmirror / 浏览 / 克隆，累计曲线与环比）；点留言数看 GitHub issues/评论/Discussions 留言板并跳转原帖。
+
+### 不会用怎么办（给 AI 的指引）
+
+- 用户说「不会用 / 怎么开始 / 有什么功能」：按上面「功能清单」逐条说明，再按「如何使用」给出步骤与一个最小示例。
+- 用户问细节/报错：先读仓库 README / 说明文件确认后再回答；先确认版本是否为 v0.2.18。
 
 ## 0.2.6 更新说明
 
@@ -260,6 +269,15 @@ dsh plugin --profile web add @chendb888/dsh-project-steward
 「店铺概况」显示在售商品和渠道上架记录数。npm 下载显示近 30 天总量及最近报告日下载量，包含命令行安装。GitHub 浏览和克隆使用 14 天流量窗口。总数和明细显示精确数值，汇总字段缺失时使用商品上架记录和渠道明细计算。项目管家的中文界面保留原文，避免浏览器翻译改写实时数据。
 
 ## 版本更新说明
+
+
+### 0.2.18（2026-12-25）
+
+- **一键部署全市场新增「魔搭同步（modelscope-sync）」步骤**：发布流水线自动把当前版本推送到魔搭社区数据集仓库 chendb/dsh-project-steward（国内镜像），版本来源仍是 GitHub 发布的版本（npm 包即该 tag 的发布产物）；推送后魔搭渠道自动建/迁移 listing 为 listed。
+- 步骤：取当前版本 tgz（本地 npm pack，失败回退从 npm 下载）→ 匿名克隆魔搭仓库 → 为当前 tgz 追加 .gitattributes 排除规则（魔搭默认把 *.tgz 路由到 Git LFS，普通 clone 只会得到指针）→ 放入 README/LICENSE、仅保留当前版本 tgz → 提交推送，输出全部脱敏。
+- 令牌：STEWARD_MODELSCOPE_TOKEN 环境变量或 STEWARD_MODELSCOPE_TOKEN_FILE 指向的令牌文件；不进日志/台账/git。未配置令牌时该步骤失败但不阻断其余渠道（可重跑）。
+- dry-run 下只显示 [dry-run] 魔搭同步，不真实推送、不建 listing。
+- deployAll 渠道类别映射与 _platformUrl 支持 model-community（魔搭）渠道；publishActions / 内置模板 / 	pl-deploy-all 模板同步加入 modelscope-sync。
 
 ### 0.1.0（2026-11-23）
 - 🎉 首次正式发布。

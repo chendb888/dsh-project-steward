@@ -211,34 +211,37 @@ async function modelscopeSync({ project, run, root, io, runCmd, repo }) {
     }
     if (!haveTgz) return ev(`modelscope-sync：无法取得 ${tgzName}（本地打包与 npm 下载均失败）`, { exitCode: 1, outputTail: redactToken(out.join('\n').slice(-1500), token) })
     // 2) 匿名克隆魔搭仓库（用干净 URL，令牌只用于 push）
-    const clone = run2('git', ['clone', '--depth', '1', url, work], root)
-    if (clone.code !== 0 || !existsSync(join(work, '.git'))) return ev(`modelscope-sync：克隆魔搭仓库 ${scopeRepo} 失败`, { exitCode: 1, outputTail: redactToken(out.join('\n').slice(-1500), token) })
+    const repoDir = join(work, 'repo')
+    const clone = run2('git', ['clone', '--depth', '1', url, repoDir], root)
+    if (clone.code !== 0 || !existsSync(join(repoDir, '.git'))) return ev(`modelscope-sync：克隆魔搭仓库 ${scopeRepo} 失败`, { exitCode: 1, outputTail: redactToken(out.join('\n').slice(-1500), token) })
     // 3) 魔搭默认 .gitattributes 会把 *.tgz 路由到 Git LFS → 普通 clone 只得指针；
     //    为当前 tgz 追加排除规则（放在文件末尾，最后匹配生效）
     try {
-      const ga = readFileSync(join(work, '.gitattributes'), 'utf8')
-      if (!ga.includes(`${tgzName} -filter`)) appendFileSync(join(work, '.gitattributes'), `\n${tgzName} -filter -diff -merge -text\n`)
+      const ga = readFileSync(join(repoDir, '.gitattributes'), 'utf8')
+      if (!ga.includes(`${tgzName} -filter`)) appendFileSync(join(repoDir, '.gitattributes'), `\n${tgzName} -filter -diff -merge -text\n`)
     } catch { /* 无 .gitattributes 时由 git 默认策略处理 */ }
+    // 把当前版本 tgz 放进克隆仓库（work 是临时工作目录，repoDir 是克隆出的魔搭仓库）
+    copyFileSync(join(work, tgzName), join(repoDir, tgzName))
     // 4) 放 README + LICENSE（本地仓库有则带上；README 的版本号随发布更新）
     const readme = join(root, 'README.md')
-    if (existsSync(readme)) copyFileSync(readme, join(work, 'README.md'))
-    for (const lic of ['LICENSE', 'LICENSE.md', 'LICENSE.txt']) if (existsSync(join(root, lic))) { copyFileSync(join(root, lic), join(work, lic)); break }
+    if (existsSync(readme)) copyFileSync(readme, join(repoDir, 'README.md'))
+    for (const lic of ['LICENSE', 'LICENSE.md', 'LICENSE.txt']) if (existsSync(join(root, lic))) { copyFileSync(join(root, lic), join(repoDir, lic)); break }
     // 5) 仅保留当前版本 tgz（避免旧包堆积）
-    for (const f of readdirSync(work)) {
-      if (f.endsWith('.tgz') && f !== tgzName) rmSync(join(work, f), { force: true })
+    for (const f of readdirSync(repoDir)) {
+      if (f.endsWith('.tgz') && f !== tgzName) rmSync(join(repoDir, f), { force: true })
     }
-    run2('git', ['config', 'user.name', 'dsh-project-steward'], work)
-    run2('git', ['config', 'user.email', 'steward@localhost'], work)
-    run2('git', ['add', '-A'], work)
+    run2('git', ['config', 'user.name', 'dsh-project-steward'], repoDir)
+    run2('git', ['config', 'user.email', 'steward@localhost'], repoDir)
+    run2('git', ['add', '-A'], repoDir)
     // 没有任何变更 → 视为已同步（幂等）
-    const st = run2('git', ['status', '--porcelain'], work)
+    const st = run2('git', ['status', '--porcelain'], repoDir)
     if (!String(st.out || '').trim()) {
       return ev(`modelscope-sync：魔搭仓库 ${scopeRepo} 已是 ${pkg.name}@${version}，无需推送`, { exitCode: 0, skipped: true, published: true, command: `https://modelscope.cn/datasets/${scopeRepo}` })
     }
-    const commit = run2('git', ['commit', '-m', `同步 ${pkg.name}@${version} 到魔搭（tgz + README/LICENSE）`], work)
+    const commit = run2('git', ['commit', '-m', `同步 ${pkg.name}@${version} 到魔搭（tgz + README/LICENSE）`], repoDir)
     if (commit.code !== 0) return ev('modelscope-sync：提交魔搭仓库失败', { exitCode: 1, outputTail: redactToken(out.join('\n').slice(-1500), token) })
     // 6) 推送：令牌只出现在进程参数中且输出全部脱敏；origin 保持无令牌 URL
-    const push = run2('git', ['push', `https://oauth2:${token}@www.modelscope.cn/datasets/${scopeRepo}.git`, 'HEAD:master'], work)
+    const push = run2('git', ['push', `https://oauth2:${token}@www.modelscope.cn/datasets/${scopeRepo}.git`, 'HEAD:master'], repoDir)
     if (push.code !== 0) return ev(`modelscope-sync：推送魔搭仓库 ${scopeRepo} 失败`, { exitCode: 1, outputTail: redactToken(out.join('\n').slice(-1500), token) })
     return ev(`modelscope-sync：已同步 ${pkg.name}@${version} 到魔搭 ${scopeRepo}`, {
       exitCode: 0, published: true, command: `https://modelscope.cn/datasets/${scopeRepo}`,
