@@ -99,6 +99,18 @@ export function buildAiCardSection({ name, repoUrl, desc, version, features = []
   ].join('\n') + (desc ? '' : '')
 }
 
+// 「AI 介绍卡」摘要：给「仓库介绍」字段（GitHub About / 魔搭数据集简介等）用，≤350 字符（GitHub description 上限），
+// 让 AI 阅读卡能被搜到（含「AI 卡片 / AI Usage Card / 功能清单 / 如何使用 / 当前版本」等关键词）。
+export function buildAiIntroCard({ name, version, cardBody }) {
+  const feats = [...String(cardBody || '').matchAll(/^[-*]\s+\*\*(.+?)\*\*/gm)]
+    .map(m => m[1].replace(/（.*?）/g, '').trim())
+    .filter(x => x && x !== 'AI 卡片')
+  let text = `🤖 AI 卡片（AI Usage Card）见 README｜${name} v${version}：给 AI 的功能清单 + 如何使用 + 当前版本。`
+  if (feats.length) text += `功能：${[...new Set(feats)].slice(0, 5).join('、')}。`
+  const chars = [...text]
+  return chars.length > 350 ? chars.slice(0, 349).join('') + '…' : text
+}
+
 // 将 AI 卡片插入 README：H1 之后的介绍段落后（第一个 ## 前）
 export function insertAiCardIntoReadme(readme, card) {
   const text = String(readme || '')

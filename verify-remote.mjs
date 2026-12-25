@@ -76,7 +76,7 @@ const pkgSnap = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const ver = pkgSnap.version
 check('快照版本可读', /^\d+\.\d+\.\d+$/.test(ver), ver)
 const run = await svc.pipeline.startRun({ projectId: p2.id, version: ver, allowRegression: true, reason: 'verify' }, 'verify')
-check('run 启动', run.status === 'running' && run.steps.length === 13)
+check('run 启动', run.status === 'running' && run.steps.length === 14)
 const expectSkip = new Set(['git-clean', 'build', 'test'])
 const expectDryPublish = ['npm-publish', 'mirror-verify', 'modelscope-sync', 'github-push', 'market-pr']
 for (const st of run.steps) {
@@ -260,8 +260,8 @@ const callsD = []
 const fetchD = async (url) => {
   const u = String(url)
   if (u.includes('registry.npmjs.org/x-deploy-test/1.0.0')) return { ok: false, status: 404, json: async () => ({}), text: async () => '' }
-  if (u.includes('registry.npmjs.org/x-deploy-test')) return { ok: true, status: 200, json: async () => ({ 'dist-tags': { latest: '1.0.0' } }) }
-  if (u.includes('registry.npmmirror.com/x-deploy-test')) return { ok: true, status: 200, json: async () => ({ downloads: 1 }) }
+  if (u.includes('registry.npmjs.org/x-deploy-test')) return { ok: true, status: 200, json: async () => ({ 'dist-tags': { latest: '1.0.0' }, readme: '# x-deploy-test\n\n## AI 卡片（AI Usage Card）\n\n- 功能：验证\n- 使用：npm install\n' }) }
+  if (u.includes('registry.npmmirror.com/x-deploy-test')) return { ok: true, status: 200, json: async () => ({ downloads: 1, readme: '# x-deploy-test\n\n## AI 卡片（AI Usage Card）\n\n- 功能：验证\n- 使用：npm install\n' }) }
   if (u.includes('awesome-dsh-plugin.com')) return { ok: true, status: 200, json: async () => ({ plugins: [{ name: 'x-deploy-test', npm: 'x-deploy-test', downloads: 500, stars: 0 }] }) }
   return { ok: false, status: 404, json: async () => ({}), text: async () => '' }
 }

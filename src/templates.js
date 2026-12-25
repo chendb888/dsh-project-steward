@@ -16,6 +16,7 @@ export const builtinTemplates = [
       s('mirror-verify', 'auto-publish', { publishAction: 'mirror-verify' }),
       s('modelscope-sync', 'auto-publish', { publishAction: 'modelscope-sync' }),
       s('github-push', 'auto-publish', { publishAction: 'github-push' }),
+      s('project-intro', 'auto-publish', { publishAction: 'project-intro' }),
       s('market-pr', 'auto-publish', { publishAction: 'market-pr' }),
     ],
   },

@@ -121,6 +121,7 @@ export class StewardService {
       s('modelscope-sync', 'auto-publish', { publishAction: 'modelscope-sync' }),
       s('github-push', 'auto-publish', { publishAction: 'github-push' }),
       s('github-release', 'auto-publish', { publishAction: 'github-release' }),
+      s('project-intro', 'auto-publish', { publishAction: 'project-intro', blocking: true }),
       s('market-pr', 'auto-publish', { publishAction: 'market-pr', mode: 'ensure' }),
     ]
     const existing = this.store.list('templates').find(t => t.id === 'tpl-deploy-all')

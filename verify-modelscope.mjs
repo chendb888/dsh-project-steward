@@ -44,8 +44,8 @@ const fakeRunCmd = (cmd, args, cwd) => {
 const fetchD = async (url) => {
   const u = String(url)
   if (u.includes('registry.npmjs.org/@x%2fms-deploy-test/1.0.0')) return { ok: true, status: 200, json: async () => ({}) }
-  if (u.includes('registry.npmmirror.com/@x%2fms-deploy-test')) return { ok: true, status: 200, json: async () => ({ downloads: 1 }) }
-  if (u.includes('registry.npmjs.org/@x%2fms-deploy-test')) return { ok: true, status: 200, json: async () => ({ 'dist-tags': { latest: '1.0.0' } }) }
+  if (u.includes('registry.npmmirror.com/@x%2fms-deploy-test')) return { ok: true, status: 200, json: async () => ({ downloads: 1, readme: '# ms-deploy-test\n\n## AI 卡片（AI Usage Card）\n\n- 功能：验证\n- 使用：npm install\n' }) }
+  if (u.includes('registry.npmjs.org/@x%2fms-deploy-test')) return { ok: true, status: 200, json: async () => ({ 'dist-tags': { latest: '1.0.0' }, readme: '# ms-deploy-test\n\n## AI 卡片（AI Usage Card）\n\n- 功能：验证\n- 使用：npm install\n' }) }
   if (u.includes('awesome-dsh-plugin.com')) return { ok: true, status: 200, json: async () => ({ plugins: [] }) }
   return { ok: false, status: 404, json: async () => ({}), text: async () => '' }
 }

@@ -1,3 +1,17 @@
+## [0.2.25] - 2026-12-25
+
+### Added
+- **一键上架新增必需步骤「project-intro · 项目介绍（AI 介绍卡）」**（blocking，每次一键部署/更新自动执行）：
+  - 从 README 的「AI 卡片」生成 ≤350 字符的「AI 介绍卡」摘要（`buildAiIntroCard`：含「AI 卡片（AI Usage Card）」、功能清单、如何使用、当前版本），写入各仓库/市场的介绍字段：
+    - **GitHub 仓库 About description**（+ 自动补 `ai-card` topic）；
+    - **魔搭（ModelScope）数据集简介** description（保留 UNLICENSED 许可提示）。
+  - 核验 README 的 AI 卡片含当前版本、npm / npmmirror registry README 含 AI 卡片；任一不通过 → 步骤 failed 并阻断发布。
+  - 模板 `tpl-deploy-all` 与内置 `tpl-dsh-plugin` 加入该步骤（位于 github-release 之后、market-pr 之前）。
+  - `ai-card` 步骤在卡片已就绪时也会同步 GitHub 仓库介绍（幂等，已最新则不重复写）。
+
+### 验证
+- 新增 `verify-project-intro.mjs`（摘要生成 ≤350、模板 blocking、GitHub About + topics、魔搭简介、npm/npmmirror README 核验、幂等、缺卡片阻断）ALL PASS；原有 4 个验证脚本全部 ALL PASS。
+
 ## [0.2.24] - 2026-12-25
 
 ### Fixed
