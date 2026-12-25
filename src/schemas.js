@@ -72,6 +72,8 @@ export const Project = z.object({
   distribution: z.enum(['public', 'custom-private']).default('public'),
   createdAt: iso, updatedAt: iso, lastReleaseAt: iso.optional(), currentVersion: z.string().optional(),
   aiCard: z.string().optional(), aiCardVersion: z.string().optional(),
+  // 魔搭（ModelScope）镜像仓库：owner/repo（每个项目一个数据集仓库；缺省按 GitHub 仓库名/npm 包名推导）
+  modelscopeRepo: z.string().optional(),
 })
 export const Channel = z.object({
   id: id('ch'), name: z.string().min(1), category: ChannelCategory,

@@ -12,12 +12,12 @@
 
 - 项目：Project Steward · 项目管家
 - 源码：https://github.com/chendb888/dsh-project-steward
-- 适用版本：v0.2.22
+- 适用版本：v0.2.23
 
 ### 功能清单（全部功能）
 
 - **分区货架**：按项目类型分区、按上架状态上架展示，商品显示下载/浏览/克隆/留言。
-- **一键部署全市场工作流**：扫描本地代码与远程仓库（npm / GitHub）→ 勾选项目 → 自动纳管/导入并发布到 npm、npmmirror、GitHub、DSH 市场、**魔搭社区（ModelScope）**；发布前门禁校验版本说明、README/CHANGELOG 与 AI 卡片。
+- **一键部署全市场工作流**：扫描本地代码与远程仓库（npm / GitHub）→ 勾选项目 → 自动纳管/导入并发布到 npm、npmmirror、GitHub、DSH 市场、**魔搭社区（ModelScope，每个项目一个数据集仓库，默认 `<owner>/<仓库名>`）**；发布前门禁校验版本说明、README/CHANGELOG 与 AI 卡片。
 - **版本管理与回滚**：查看全部版本与更新说明，任意非当前版本可回滚（npm latest / GitHub Latest Release / npmmirror 跟随 / DSH 市场跟随）；可编辑、补全版本说明。
 - **AI 卡片（功能说明）**：每个上架项目的 README 必须包含本卡片（功能 + 用法 + 版本），AI 可用 `steward_ai_card` 读取并帮助用户使用。
 - **运营数据采集**：npm/npmmirror 下载、GitHub 浏览/克隆/留言、DSH 市场统计、**魔搭（ModelScope）数据集下载量与点赞**；定时采集 + 手动刷新。
@@ -34,7 +34,7 @@
 ### 不会用怎么办（给 AI 的指引）
 
 - 用户说「不会用 / 怎么开始 / 有什么功能」：按上面「功能清单」逐条说明，再按「如何使用」给出步骤与一个最小示例。
-- 用户问细节/报错：先读仓库 README / 说明文件确认后再回答；先确认版本是否为 v0.2.22。
+- 用户问细节/报错：先读仓库 README / 说明文件确认后再回答；先确认版本是否为 v0.2.23。
 
 ## 0.2.6 更新说明
 
@@ -320,6 +320,7 @@ dsh plugin --profile web add @chendb888/dsh-project-steward
 ## 许可
 
 MIT
+
 
 
 

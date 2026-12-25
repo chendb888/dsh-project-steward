@@ -1,3 +1,12 @@
+## [0.2.23] - 2026-12-25
+
+### Added
+- **魔搭一项目一仓库（全部项目都能同步到魔搭）**：`modelscopeRepoFor` 不再固定 `chendb/dsh-project-steward`，改为按项目解析：`project.modelscopeRepo` → 环境变量 `STEWARD_MODELSCOPE_REPOS`（包名映射）→ 全局覆盖 → 由 GitHub 仓库名 / npm 包名末段推导 `<owner>/<name>` → 默认值。项目 schema 新增可选字段 `modelscopeRepo`。
+- **魔搭仓库自动创建**：`modelscope-sync` 探测到魔搭 OpenAPI 明确返回 404 时，用令牌创建同名公开数据集仓库（幂等），再推送 tgz + README + LICENSE；网络错误/非 OpenAPI 响应不会误触发。
+
+### 验证
+- `verify-modelscope.mjs`（含新建仓库探测不影响 mock 端到端）、`verify-remote.mjs`、`verify-modelscope-stats.mjs`、`verify-modelscope-features.mjs` 全部 ALL PASS；新增多项目 `modelscopeRepoFor` 推导用例通过。
+
 ## [0.2.22] - 2026-12-25
 
 ### Fixed

@@ -156,13 +156,47 @@ async function marketPr({ project, run, root, io, fetchImpl, token }) {
 // 创建一个 GitHub Release（远程 GitHub 源发布用；tag 已存在则跳过）
 import { extractVersionSection } from '../changelog.js'
 
-// 魔搭（ModelScope）国内镜像仓库：固定数据集仓库地址（可作为发布配置覆盖）。
+// 魔搭（ModelScope）国内镜像仓库：每个项目一个数据集仓库（默认 <owner>/<项目仓库名>，如 chendb/dsh-project-board）。
 // 版本来源始终是 GitHub 发布的版本（npm 包 = 该 tag 的发布产物）；魔搭只作为国内镜像，
 // 每次发布把当前版本 tgz + README + LICENSE 推到魔搭数据集仓库，并保持「仅保留当前版本 tgz」。
 export const MODELSCOPE_DEFAULT_REPO = 'chendb/dsh-project-steward'
 export const MODELSCOPE_DEFAULT_URL = 'https://www.modelscope.cn/datasets/chendb/dsh-project-steward.git'
+const MODELSCOPE_OWNER = 'chendb'
+// 解析该项目对应的魔搭仓库 owner/repo：
+//   1) project.modelscopeRepo（项目级配置，如 chendb/dsh-project-board）
+//   2) 环境变量 STEWARD_MODELSCOPE_REPOS="pkgA=owner/repoA,pkgB=owner/repoB"（按 npm 包名映射）
+//   3) io.modelscopeRepo / 环境变量 STEWARD_MODELSCOPE_REPO（全局覆盖，向后兼容）
+//   4) 由 GitHub 仓库名或 npm 包名末段推导 <owner>/<name>（魔搭仓库与源码同名）
+//   5) 兜底 MODELSCOPE_DEFAULT_REPO
 export function modelscopeRepoFor(project, root, io) {
-  return io?.modelscopeRepo || process.env.STEWARD_MODELSCOPE_REPO || MODELSCOPE_DEFAULT_REPO
+  if (project?.modelscopeRepo) return String(project.modelscopeRepo).trim()
+  const envMap = process.env.STEWARD_MODELSCOPE_REPOS
+  if (envMap && project) {
+    const pkgName = project.pkgName || project.npmPackage || ''
+    const gh = githubRepoFor(project, root)
+    const short = pkgName ? pkgName.split('/').pop() : (gh ? gh.repo : '')
+    for (const pair of String(envMap).split(/[,;]\s*/)) {
+      const eq = pair.indexOf('=')
+      if (eq < 0) continue
+      const k = pair.slice(0, eq).trim(), v = pair.slice(eq + 1).trim()
+      if (k && v && (k === short || k === pkgName)) return v
+    }
+  }
+  if (io?.modelscopeRepo) return io.modelscopeRepo
+  const env = process.env.STEWARD_MODELSCOPE_REPO
+  if (env) return env
+  if (project) {
+    const gh = githubRepoFor(project, root)
+    if (gh?.repo) return `${MODELSCOPE_OWNER}/${gh.repo}`
+    const pkgName = project.pkgName || project.npmPackage || ''
+    if (pkgName) return `${MODELSCOPE_OWNER}/${String(pkgName).split('/').pop()}`
+    try { const pj = readPkg(root); if (pj?.name) return `${MODELSCOPE_OWNER}/${String(pj.name).split('/').pop()}` } catch {}
+    if (project.name) {
+      const slug = String(project.name).split('·')[0].trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+      if (slug) return `${MODELSCOPE_OWNER}/${slug}`
+    }
+  }
+  return MODELSCOPE_DEFAULT_REPO
 }
 
 // 读取魔搭访问令牌：优先 io.modelscopeToken，其次环境变量 STEWARD_MODELSCOPE_TOKEN，
@@ -195,6 +229,26 @@ async function modelscopeSync({ project, run, root, io, runCmd, repo }) {
   const tgzName = `${pkg.name.replace(/^@/, '').replace(/\//g, '-')}-${version}.tgz`
   const npmTgz = `https://registry.npmjs.org/${pkg.name.replace('/', '%2f')}/-/${tgzName}`
   const url = `https://www.modelscope.cn/datasets/${scopeRepo}.git`
+  // 若该项目的魔搭仓库尚未创建（公开 OpenAPI 详情 404），先用令牌创建同名公开数据集仓库（幂等：已存在则跳过）。
+  // 注意：探测必须成功拿到 OpenAPI JSON 响应（含 success/data 结构）才算「确认不存在」；网络错误或非 OpenAPI 响应不触发建仓。
+  try {
+    const fetchImpl = io?.fetch || globalThis.fetch
+    const probe = await fetchImpl(`https://modelscope.cn/openapi/v1/datasets/${scopeRepo}`)
+    let probeJson = null
+    if (probe && probe.ok !== false && typeof probe.json === 'function') { try { probeJson = await probe.json() } catch {} }
+    const confirmedMissing = probe && probe.ok === false && probe.status === 404 && probeJson && (probeJson.success === false || probeJson.Code === 404 || probeJson.code === 'NOT_FOUND')
+    if (confirmedMissing) {
+      const [owner, repoName] = String(scopeRepo).split('/')
+      const created = await fetchImpl('https://modelscope.cn/openapi/v1/datasets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ owner, repo_name: repoName, display_name: repoName, license: 'mit', visibility: 'public', description: pkg.description || '' }),
+      })
+      if (created && created.ok === false) {
+        return ev(`modelscope-sync：魔搭仓库 ${scopeRepo} 不存在且创建失败 HTTP ${created.status}`, { exitCode: 1 })
+      }
+    }
+  } catch { /* 探测失败不阻断：仍按原流程尝试克隆 */ }
   const work = join(root, `.steward-modelscope-${process.pid}-${Date.now()}`)
   const out = []
   const run2 = (cmd, args, cwd) => {
