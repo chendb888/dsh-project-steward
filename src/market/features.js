@@ -42,8 +42,14 @@ export function extractMyFeatures(readme) {
 
 async function fetchCompetitorText(c, f) {
   try {
+    // 魔搭数据集 → OpenAPI 详情 readme
+    const ms = String(c.url || '').match(/modelscope\.cn\/(?:datasets|models)\/([^/\s]+)\/([^/\s#?]+)/)
+    if (ms) {
+      const r = await f(`https://modelscope.cn/openapi/v1/datasets/${ms[1]}/${ms[2]}`)
+      if (r && r.ok !== false) { const j = await r.json(); const readme = j?.data?.readme || j?.data?.ReadmeContent; if (readme) return readme }
+    }
     // npm 包（name 不含 / 或含 scope）→ registry readme
-    if (!c.url?.includes('github.com') && c.name) {
+    if (!c.url?.includes('github.com') && !ms && c.name) {
       const r = await f(`https://registry.npmjs.org/${encodeURIComponent(c.name)}`)
       const j = await r.json()
       if (j.readme) return j.readme

@@ -16,11 +16,19 @@ function selfIdentity(project, extraNames = []) {
       urls.add(`https://github.com/${gh[1]}/${gh[2]}`.toLowerCase())
     }
   }
-  const notes = `${project.notes || ''} ${project.name || ''} ${project.remote || ''}`
+  const notes = `${project.notes || ''} ${project.name || ''} ${project.remote || ''} ${project.rootPath || ''}`
   const m = notes.match(/(?:npm\s*包名|npm\s*package|包名|package)\s*[:：]?\s*([@a-z0-9][\w./-]*)/i) || notes.match(/(@[a-z0-9][\w.-]*\/[a-z0-9][\w.-]*)/i)
   if (m) {
     addName(m[1])
     if (m[1].startsWith('@')) owners.add(m[1].slice(1).split('/')[0].toLowerCase())
+  }
+  // 魔搭（ModelScope）自身身份：项目配置/渠道地址里的 owner/repo 也要排除，避免把自己魔搭仓库认成竞品
+  for (const raw of [project.remote, project.rootPath, project.notes]) {
+    const ms = String(raw || '').match(/modelscope\.cn\/(?:datasets|models)\/([^/\s#?]+)\/([^/\s#?]+)/i)
+    if (ms) {
+      addName(`${ms[1]}/${ms[2]}`); addName(ms[2]); owners.add(ms[1].toLowerCase())
+      urls.add(`https://modelscope.cn/datasets/${ms[1]}/${ms[2]}`.toLowerCase())
+    }
   }
   return (name, url, owner) => {
     const nl = String(name || '').toLowerCase(), ul = String(url || '').toLowerCase()
@@ -72,6 +80,23 @@ export async function discoverCompetitors(project, opts = {}) {
       }
     } catch {}
   }
+  // 魔搭（ModelScope）数据集搜索：公开 OpenAPI，与 npm/GitHub 并列作为国内 AI 社区的竞品来源
+  try {
+    const q = new URLSearchParams({ search: keyword, page_size: '10', page_number: '1' })
+    const r = await f(`https://modelscope.cn/openapi/v1/datasets?${q}`)
+    if (r && r.ok !== false) {
+      const j = await r.json()
+      const ds = j?.data?.datasets || j?.data?.Datasets || []
+      for (const d of ds) {
+        const id = d.id || d.dataset_id || (d.owner && d.repo_name ? `${d.owner}/${d.repo_name}` : '')
+        if (!id) continue
+        const owner = String(id).split('/')[0]
+        const url = `https://modelscope.cn/datasets/${id}`
+        if (own(id, url, owner)) continue
+        out.push({ name: id, url, stars: Number.isFinite(Number(d.likes)) ? Number(d.likes) : undefined, downloads: Number.isFinite(Number(d.downloads)) ? Number(d.downloads) : undefined, description: d.description || d.display_name || '', tags: d.tags || [], lastUpdate: d.last_modified || d.created_at, owner })
+      }
+    }
+  } catch {}
   // 标准化为 MarketCompetitor 形状（去重 by url；再次排除自身）
   const seen = new Set()
   const competitors = []

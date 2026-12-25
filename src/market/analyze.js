@@ -27,31 +27,43 @@ export class Market {
     return reports
   }
 
-  async compare(projectId, actor = 'agent') {
+  async compare(projectId, actor = 'agent', opts = {}) {
     const project = this.service.getProject(projectId)
     if (!project) throw storeError('NOT_FOUND', `项目 ${projectId} 不存在`)
-    let competitors
-    const existing = this.store.readMarketReport(projectId)
+    // 竞品来源：npm 搜索（名称精确匹配）+ GitHub 搜索（按类型限制）+ 魔搭数据集搜索；去重 by url，排除自身及同账号项目
     const raw = await this.discover(project, { fetch: this.fetch })
-    competitors = raw.map(c => ({
+    const existing = this.store.readMarketReport(projectId)
+    let competitors = raw.map(c => ({
       id: c.id || genId('mc'), projectId, name: c.name, url: c.url,
       stars: c.stars, downloads: c.downloads, price: c.price, lastUpdate: c.lastUpdate || c.date,
       features: c.features || c.tags || [], tags: c.tags || [], rating: c.rating, fetchedAt: c.fetchedAt || now(),
     }))
-    // 本项目热度（每渠道取最新一条快照，避免把同一渠道多天的累计值重复相加；DSH市场快照仅供参考不重复计入）
+    // 本项目热度（每渠道取最新一条快照，避免把同一渠道多天的累计值重复相加；DSH市场快照仅供参考不重复计入）。
+    // 口径：star = 真正被收藏/点赞的指标。GitHub 取 stars；魔搭取 likes（stars 字段存的就是 likes）；npm/npmmirror 无 star 概念不参与。
     const ms = this.store.list('metrics').filter(m => m.projectId === projectId)
     const latestByCh = new Map()
     for (const m of ms) { const cur = latestByCh.get(m.channelId); if (!cur || m.date > cur.date) latestByCh.set(m.channelId, m) }
     const counted = [...latestByCh.values()].filter(m => this.store.get('channels', m.channelId)?.category !== 'plugin-market')
-    const myStars = counted.reduce((a, m) => a + (m.metrics.views || 0), 0)
+    const chCat = id => this.store.get('channels', id)?.category || ''
+    // 自己：热度 = GitHub stars + 魔搭 likes（同口径）；下载 = npm + npmmirror + 魔搭（不含 DSH 市场参考快照）
+    const myStars = counted.reduce((a, m) => {
+      const cat = chCat(m.channelId)
+      if (cat === 'source-repo') return a + (m.metrics.stars || 0)
+      if (cat === 'model-community') return a + (m.metrics.modelscopeLikes ?? m.metrics.stars ?? 0)
+      return a
+    }, 0)
     const myDownloads = counted.reduce((a, m) => a + (m.metrics.downloads || 0), 0)
-    const compStars = median(competitors.map(c => c.stars || 0))
-    const compDownloads = median(competitors.map(c => c.downloads || 0))
-    // 多维评分（0–1，缺失标 unknown→0.5 中性，不臆断）
-    const score = (mine, theirs) => theirs > 0 ? Math.min(1, mine / theirs) : 0.5
+    // 竞品：npm 竞品没有 stars/downloads 字段（undefined）不参与中位数（避免被当 0 拉低/抬高）；有值的（GitHub/魔搭）才参与
+    const nums = arr => arr.filter(v => typeof v === 'number' && Number.isFinite(v))
+    const compStars = nums(competitors.map(c => c.stars))
+    const compDownloads = nums(competitors.map(c => c.downloads))
+    const medStars = median(compStars), medDownloads = median(compDownloads)
+    // 多维评分（0–1）：缺失→0.5 中性；对方>0 用比值；对方=0 且我方>0 → 1
+    const score = (mine, theirs) => (theirs > 0 ? Math.min(1, mine / theirs) : (mine > 0 ? 1 : 0.5))
     const dimensions = {
-      popularity: round(score(myStars, compStars)),
-      downloads: round(score(myDownloads, compDownloads)),
+      popularity: round(compStars.length ? score(myStars, medStars) : 0.5),
+      stars: round(compStars.length ? score(myStars, medStars) : 0.5),
+      downloads: round(compDownloads.length ? score(myDownloads, medDownloads) : 0.5),
       activity: project.lastReleaseAt ? 0.7 : 0.4,
       differentiation: round(uniqueFeatureRatio(project, competitors)),
     }
@@ -67,7 +79,9 @@ export class Market {
     if (dimensions.downloads < 0.4) weaknesses.push('下载量低于同类中位数')
     if (crowded) weaknesses.push(`同类竞品 ${competitors.length} 个，市场拥挤`)
     if (!project.lastReleaseAt) weaknesses.push('尚无发布记录')
-    const summary = `对比 ${competitors.length} 个同类竞品，综合得分 ${avg}。研判：${verdictLabel(verdict)}。证据驱动，供店主决策，不替决策。`
+    const summary = `对比 ${competitors.length} 个同类竞品（来自 npm / GitHub / 魔搭），综合得分 ${avg}。研判：${verdictLabel(verdict)}。证据驱动，供店主决策，不替决策。`
+    // 竞品数量上限（三平台搜索可能超过页面适宜长度）
+    if (opts?.limit && competitors.length > opts.limit) competitors = competitors.slice(0, opts.limit)
     // R32：按本项目功能逐项对比 + 多维雷达图
     let featureComparison
     try {
@@ -75,9 +89,11 @@ export class Market {
       const root = isRemote(project) ? await this.service.remote.ensureSnapshot(project) : project.rootPath
       const myReadme = readFileSync(join(root, 'README.md'), 'utf8')
       featureComparison = await buildComparison(project, myReadme, competitors, { fetch: this.fetch, limit: 5 })
-      // 注入我的真实热度到雷达首系列
+      // 我的下载量（与竞品列同口径）填入功能矩阵首行，方便直接对照
+      if (featureComparison.matrix?.[0]) featureComparison.matrix[0].downloads = myDownloads
+      // 注入我的真实热度到雷达首系列（同口径：star/likes 对竞品 star/likes；无竞品 star 数据时用 0.5 中性）
       if (featureComparison.radar?.series?.[0]) {
-        featureComparison.radar.series[0].values[1] = round(Math.min(1, myStars / Math.max(1, compStars)))
+        featureComparison.radar.series[0].values[1] = compStars.length > 0 ? round(Math.min(1, myStars / Math.max(1, medStars))) : (myStars > 0 ? 1 : 0.5)
       }
     } catch { featureComparison = undefined }
     const report = MarketReport.parse({
@@ -99,9 +115,10 @@ export class Market {
     const gaps = []
     for (const niche of niches.slice(0, opts.limit || 8)) {
       const probe = await this._probeNiche(niche, f)
-      const supply = probe.npmTotal + probe.ghTotal
-      const demand = probe.topStarsSum // 需求代理：头部产品 star 总量（已被验证的兴趣）
-      const competition = probe.avgStars // 竞争强度：头部平均 star
+      // 供给 = npm + GitHub + 魔搭（国内 AI 社区）
+      const supply = probe.npmTotal + probe.ghTotal + probe.msTotal
+      const demand = probe.topStarsSum // 需求代理：头部产品 star/likes 总量（已被验证的兴趣）
+      const competition = probe.avgStars // 竞争强度：头部平均 star/likes
       const demandFactor = Math.min(1, demand / 1000)
       const scarcityFactor = 1 / Math.log10(supply + 10)
       const weaknessFactor = 1 - Math.min(1, competition / 500)
@@ -110,8 +127,8 @@ export class Market {
       const gap = MarketGap.parse({
         id: genId('mg'), category: niche, niche, channelIds: [],
         supplyCount: supply, demandSignal: demand, competition: round(competition, 1), gapScore,
-        demandBasis: `npm 供给 ${probe.npmTotal} + GitHub 供给 ${probe.ghTotal}；头部 star 合计 ${demand}，平均 ${round(competition, 1)}`,
-        opportunity: `「${niche}」${verdict}：市场供给 ${supply} 个，头部需求信号 ${demand} star，竞争强度 ${round(competition, 1)}。${gapScore >= 10 ? '供给相对稀缺或 incumbent 较弱，可切入。' : '需求未验证或竞争饱和，慎入。'}`,
+        demandBasis: `npm 供给 ${probe.npmTotal} + GitHub 供给 ${probe.ghTotal} + 魔搭供给 ${probe.msTotal}；头部 star/likes 合计 ${demand}，平均 ${round(competition, 1)}`,
+        opportunity: `「${niche}」${verdict}：市场供给 ${supply} 个（npm/GitHub/魔搭），头部需求信号 ${demand} star/likes，竞争强度 ${round(competition, 1)}。${gapScore >= 10 ? '供给相对稀缺或 incumbent 较弱，可切入。' : '需求未验证或竞争饱和，慎入。'}`,
         examples: probe.evidence.map(e => e.name), evidence: probe.evidence, fetchedAt: now(),
       })
       await this.store.create('market-gaps', gap, actor, 'market-gap')
@@ -128,7 +145,8 @@ export class Market {
   }
 
   async _probeNiche(niche, f) {
-    let npmTotal = 0, ghTotal = 0, topStarsSum = 0, avgStars = 0
+    let npmTotal = 0, ghTotal = 0, msTotal = 0, topStarsSum = 0, avgStars = 0
+    let ghStarAvg = null, msStarAvg = null
     const evidence = []
     try {
       const r = await f(`https://registry.npmjs.org/-/v1/search?text=${encodeURIComponent(niche)}&size=5`)
@@ -145,11 +163,28 @@ export class Market {
       ghTotal = j.total_count || 0
       const items = j.items || []
       const stars = items.map(x => x.stargazers_count || 0)
-      topStarsSum = stars.slice(0, 3).reduce((a, b) => a + b, 0)
-      avgStars = stars.length ? stars.reduce((a, b) => a + b, 0) / stars.length : 0
+      topStarsSum += stars.slice(0, 3).reduce((a, b) => a + b, 0)
+      ghStarAvg = stars.length ? stars.reduce((a, b) => a + b, 0) / stars.length : null
       for (const x of items.slice(0, 3)) evidence.push({ name: x.full_name, stars: x.stargazers_count, url: x.html_url })
     } catch {}
-    return { npmTotal, ghTotal, topStarsSum, avgStars, evidence: evidence.slice(0, 5) }
+    // 魔搭（ModelScope）数据集搜索：国内 AI 社区供给与热度（likes 作 star 代理）
+    try {
+      const q = new URLSearchParams({ search: niche, page_size: '5', page_number: '1' })
+      const r = await f(`https://modelscope.cn/openapi/v1/datasets?${q}`)
+      if (r && r.ok !== false) {
+        const j = await r.json()
+        const ds = j?.data?.datasets || j?.data?.Datasets || []
+        msTotal = j?.data?.total_count ?? ds.length
+        const likes = ds.map(d => Number(d.likes) || 0)
+        topStarsSum += likes.slice(0, 3).reduce((a, b) => a + b, 0)
+        msStarAvg = likes.length ? likes.reduce((a, b) => a + b, 0) / likes.length : null
+        for (const d of ds.slice(0, 2)) evidence.push({ name: d.id || d.display_name || 'modelscope-dataset', stars: Number(d.likes) || 0, url: `https://modelscope.cn/datasets/${d.id}` })
+      }
+    } catch {}
+    // 竞争强度 = GitHub 与魔搭头部平均 star/likes 的均值（各有数据才参与，缺失不臆断）
+    const avgs = [ghStarAvg, msStarAvg].filter(v => v !== null)
+    avgStars = avgs.length ? avgs.reduce((a, b) => a + b, 0) / avgs.length : 0
+    return { npmTotal, ghTotal, msTotal, topStarsSum, avgStars, evidence: evidence.slice(0, 8) }
   }
 
   // R56 · DSH 插件周榜：读官方市场索引，TOP10 + 我的商品排名（缓存1h）

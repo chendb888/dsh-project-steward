@@ -1,3 +1,16 @@
+## [0.2.20] - 2026-12-25
+
+### Added
+- **魔搭全功能同步（不只统计）**：魔搭在管家每个功能里都与 npm / GitHub 同等对待——
+  - **竞品分析**：竞品发现新增魔搭数据集搜索（OpenAPI `/openapi/v1/datasets?search=`），与 npm、GitHub 三源合并去重；魔搭竞品的 downloads / likes 作为下载量 / 热度参与对比，并自动排除自己的魔搭仓库（含同账号）。
+  - **市场空白**：供给统计 = npm + GitHub + 魔搭；需求/竞争代理加入魔搭 likes；证据列表含魔搭仓库。界面文案同步为「实搜 npm + GitHub + 魔搭」。
+  - **渠道说明**：`CHANNEL_RULES` 新增 `model-community`（README / description / LICENSE），渠道说明核对与补齐（缺 LICENSE 自动补 MIT）支持魔搭。
+  - **渠道扫描导入**：按账号扫描魔搭数据集仓库，发现自己的魔搭仓库并标记载管状态。
+  - **竞品对比口径修正**：`popularity/stars` 改为 GitHub stars + 魔搭 likes（同口径，不再用浏览数对 star）；npm 竞品无 star/download 字段时不按 0 拉低中位数；新增 `stars` 维度；功能矩阵首行填入我的真实下载量；界面竞品表新增「来源」列（npm / GitHub / 魔搭）。
+
+### 验证
+- 新增 `verify-modelscope-features.mjs`（竞品发现三源、魔搭除外自身、热度口径、市场空白供给、渠道说明规则、渠道扫描导入）全部 PASS；`verify-remote.mjs`、`verify-modelscope-stats.mjs` 回归 ALL PASS。
+
 ## [0.2.19] - 2026-12-25
 
 ### Added

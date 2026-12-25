@@ -41,6 +41,23 @@ export class ChannelImport {
         }
       }
     } catch {}
+    // 魔搭（ModelScope）数据集：按账号扫描（公开 OpenAPI，匿名可读）
+    try {
+      const q = new URLSearchParams({ search: account, page_size: '20', page_number: '1' })
+      const r = await this.fetch(`https://modelscope.cn/openapi/v1/datasets?${q}`)
+      if (r && r.ok !== false) {
+        const j = await r.json()
+        const ds = j?.data?.datasets || j?.data?.Datasets || []
+        for (const d of ds) {
+          const id = d.id || (d.owner && d.repo_name ? `${d.owner}/${d.repo_name}` : '')
+          if (!id) continue
+          const owner = String(id).split('/')[0]
+          if (owner.toLowerCase() !== String(account).toLowerCase()) continue // 只收自己账号的仓库
+          if (String(id).split('/').pop() === '0.0.0-stage') continue
+          found.push({ source: 'modelscope', channelId: 'ch-my28ymdk-83dd', name: id, version: null, url: `https://modelscope.cn/datasets/${id}`, description: d.description || d.display_name || '', date: d.last_modified || d.created_at, downloads: d.downloads })
+        }
+      }
+    } catch {}
     // 去重（同名优先 npm）+ 标记已纳管
     const existing = this.service.listProjects()
     const seen = new Set()
@@ -76,7 +93,7 @@ export class ChannelImport {
     const rootPath = candidate.localRoot || candidate.url // 无本地源时用 remote URL（远程-only）
     let project = this.service.listProjects().find(p => sameProjectIdentity(p, { name: candidate.name, remote: candidate.url, rootPath: candidate.localRoot || candidate.url }))
     if (!project) {
-      const type = candidate.source === 'npm' ? 'dsh-plugin' : 'research'
+      const type = candidate.source === 'npm' ? 'dsh-plugin' : candidate.source === 'modelscope' ? 'dsh-plugin' : 'research'
       project = await this.service.registerProject({ name: candidate.name, rootPath, type, remote: candidate.url, notes: candidate.description, tags: [candidate.source] }, actor)
     }
     // 记录版本（npm 有 version）

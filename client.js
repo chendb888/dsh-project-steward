@@ -517,7 +517,7 @@ window.__ModuleLoader__.load({
           h('td', { style: { ...T.td, fontSize: '11px' } }, g.opportunity, evText ? h('div', { style: { color: sub, marginTop: '2px' } }, evText) : null))
       })
       return h('div', null,
-        h('div', { style: { fontSize: '11px', color: sub, marginBottom: '8px' } }, '多因子研判：空白分 = 需求强度 × 供给稀缺度 × 竞争弱度（实搜 npm+GitHub，非简单比值）。头部产品 star 为需求代理。'),
+        h('div', { style: { fontSize: '11px', color: sub, marginBottom: '8px' } }, '多因子研判：空白分 = 需求强度 × 供给稀缺度 × 竞争弱度（实搜 npm + GitHub + 魔搭，非简单比值）。头部产品 star/likes 为需求代理。'),
         h('table', { style: T.table }, h('thead', null, h('tr', null, head.map(x => h('th', { key: x, style: T.th }, x)))), h('tbody', null, rows)))
     }
 
@@ -618,7 +618,7 @@ window.__ModuleLoader__.load({
           h('div', null,
             h('div', { style: { display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '12px' } },
               h('span', { style: { ...T.badge, fontSize: '14px', padding: '4px 12px', background: (vl[report.verdict]?.[1] || C.draft) + '22', color: vl[report.verdict]?.[1] || C.draft } }, vl[report.verdict]?.[0] || report.verdict),
-              h('span', { style: { fontSize: '12px', color: sub } }, '对比 ' + (report.competitors?.length || 0) + ' 个同类竞品'),
+              h('span', { style: { fontSize: '12px', color: sub } }, '对比 ' + (report.competitors?.length || 0) + ' 个同类竞品（npm / GitHub / 魔搭）'),
               h('span', { style: { fontSize: '11px', color: sub, marginLeft: 'auto' } }, '生成于 ' + (report.generatedAt || '').slice(0, 16).replace('T', ' '))),
             h('div', { style: { fontSize: '12px', color: sub, marginBottom: '12px' } }, report.summary),
             (report.strengths?.length || report.weaknesses?.length) ? h('div', { style: { display: 'flex', gap: '16px', marginBottom: '12px', flexWrap: 'wrap' } },
@@ -629,11 +629,12 @@ window.__ModuleLoader__.load({
               h(EvaluationPanel, { report })) : null,
             report.featureComparison?.matrix?.length ? h('div', { style: { marginBottom: '16px', overflowX: 'auto' } }, h('div', { style: { fontWeight: 600, fontSize: '12px', marginBottom: '6px' } }, '📋 功能逐项对比（✓ 具备 / — 未识别）'), h(FeatureMatrix, { fc: report.featureComparison })) : null,
             h('div', { style: { fontWeight: 600, fontSize: '12px', marginBottom: '6px' } }, '同类竞品（' + (report.competitors?.length || 0) + '）'),
-            h('table', { style: T.table }, h('thead', null, h('tr', null, ['竞品', '⭐star', '⬇下载/fork', '最近更新', '链接'].map(x => h('th', { key: x, style: T.th }, x)))),
+            h('table', { style: T.table }, h('thead', null, h('tr', null, ['竞品', '来源', '⭐star', '⬇下载/fork', '最近更新', '链接'].map(x => h('th', { key: x, style: T.th }, x)))),
               h('tbody', null, (report.competitors || []).slice(0, 20).map(c => h('tr', { key: c.id },
                 h('td', { style: { ...T.td, fontWeight: 600 } }, c.name),
-                h('td', { style: T.td }, c.stars ?? 0),
-                h('td', { style: T.td }, c.downloads ?? 0),
+                h('td', { style: { ...T.td, fontSize: '11px', color: sub } }, /modelscope\.cn/.test(c.url || '') ? '魔搭' : /github\.com/.test(c.url || '') ? 'GitHub' : 'npm'),
+                h('td', { style: T.td }, c.stars == null ? '—' : c.stars),
+                h('td', { style: T.td }, c.downloads == null ? '—' : c.downloads),
                 h('td', { style: T.td }, (c.lastUpdate || '').slice(0, 10) || '—'),
                 h('td', { style: T.td }, h('a', { href: c.url, target: '_blank', rel: 'noreferrer', style: { color: BRAND, fontSize: '11px' } }, '打开')))))))),
         h('div', { style: T.panel }, h('div', { style: T.panelTitle }, '📊 市场空白机会', h('span', { style: { ...T.btnGhost, marginLeft: 'auto' }, onClick: scanGaps }, '刷新空白')),

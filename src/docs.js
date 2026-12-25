@@ -10,6 +10,7 @@ const now = () => new Date().toISOString()
 export const CHANNEL_RULES = {
   'npm-registry': { label: 'npm', materials: ['readme', 'description', 'keywords'], note: 'README 自动展示于 npmjs.com；package.json description+keywords' },
   'mirror': { label: '镜像', materials: ['readme', 'description'], note: '同步 npm 包内容（README/description）' },
+  'model-community': { label: '魔搭（ModelScope）', materials: ['readme', 'description', 'license'], note: '魔搭数据集仓库：README（含 AI 卡片与功能说明）+ description + LICENSE；tgz 同步由发布流水线 modelscope-sync 完成' },
   'source-repo': { label: 'GitHub', materials: ['readme', 'repo-description', 'topics'], note: 'README + 仓库 description + topics' },
   'plugin-market': { label: 'DSH 市场', materials: ['locale-meta', 'detail-doc', 'icon'], note: 'locale meta.title/description + DETAIL.md + icon.svg' },
   'game-store': { label: '游戏商店', materials: ['description', 'tags', 'cover', 'screenshots'], note: '游戏介绍+标签+封面+截图' },
@@ -102,9 +103,11 @@ export class Docs {
     const pkg = this._read(root, 'package.json')
     let pkgJson = {}; try { pkgJson = JSON.parse(pkg) } catch {}
     const repo = (p.remote || '').match(/github\.com[/:]([^/]+\/[^/]+?)(?:\.git)?$/)?.[1]
+    const readmeText = readme ? this._read(root, readme).trim() : ''
     const checks = {
-      readme: !!readme && this._read(root, readme).trim().length >= 50,
-      description: (pkgJson.description || '').length > 0,
+      // 与 docCheck 同口径：README 至少 50 字符的实质说明（过长不强求，避免把正常 README 误判为缺失）
+      readme: readmeText.length >= 50,
+      description: pkgJson.description ? String(pkgJson.description).trim().length > 0 : (p.notes || '').trim().length > 0,
       keywords: Array.isArray(pkgJson.keywords) && pkgJson.keywords.length > 0,
       'repo-description': false, // 需 GitHub API 核实，下方 complete 时设置
       topics: false,
@@ -112,6 +115,7 @@ export class Docs {
       'detail-doc': has('docs/DETAIL.md'),
       icon: has('icon.svg'),
       tags: (p.tags || []).length > 0,
+      license: ['LICENSE', 'LICENSE.md', 'LICENSE.txt'].some(f => has(f)),
       cover: false, screenshots: false,
     }
     const items = rule.materials.map(m => ({ key: m, ok: !!checks[m], label: m }))
@@ -142,6 +146,20 @@ export class Docs {
         if (!pj.keywords || !pj.keywords.length) { pj.keywords = p.tags || []; changed = true }
         if (changed) { writeFileSync(pkgPath, JSON.stringify(pj, null, 2)); done.push('package.json description+keywords') }
       } catch {}
+    } else if (ch.category === 'model-community') {
+      // 魔搭：README + description + LICENSE（dataset 仓库只放当前版本 tgz + README + LICENSE）
+      const pkgPath = join(root, 'package.json')
+      try {
+        const pj = JSON.parse(readFileSync(pkgPath, 'utf8'))
+        let changed = false
+        if (!pj.description) { pj.description = desc; changed = true }
+        if (!pj.license) { pj.license = 'MIT'; changed = true }
+        if (changed) { writeFileSync(pkgPath, JSON.stringify(pj, null, 2)); done.push('package.json description+license') }
+      } catch {}
+      if (!['LICENSE', 'LICENSE.md', 'LICENSE.txt'].some(f => this._exists(root, f))) {
+        writeFileSync(join(root, 'LICENSE'), `MIT License\n\nCopyright (c) ${new Date().getFullYear()} ${p.owner || 'chendb888'}\n`, 'utf8')
+        done.push('LICENSE(MIT)')
+      }
     } else if (ch.category === 'source-repo' && repo) {
       // GitHub：设置仓库 description + topics（gh CLI；topics 须小写字母数字连字符）
       const topicMap = { '看板': 'kanban-board', '可视化': 'visualization', '白盒': 'whitebox', '任务': 'task-management', '进度': 'progress', '导游': 'guide' }
