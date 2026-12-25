@@ -35,13 +35,16 @@ description: "项目管家「一键上架」的项目介绍（AI 介绍卡）步
    - 摘要写**功能 + 用法 + 版本**，完整卡片留在 README。
 3. **写 GitHub 仓库介绍（About description）**
    - 先读现状：`gh api repos/<owner>/<repo> --jq '{description,topics}'`
-   - 再 PATCH（保留原 topics，补 `ai-card`）：
+   - 更新 description：
      ```bash
-     gh api repos/<owner>/<repo> -X PATCH \
-       -f description="<摘要>" \
-       -f 'topics[]=<原 topic1>' -f 'topics[]=<原 topic2>' -f 'topics[]=ai-card'
+     gh api repos/<owner>/<repo> -X PATCH -f description="<摘要>"
      ```
-   - 也可以直接调用 GitHub REST：`PATCH https://api.github.com/repos/<owner>/<repo>` body `{description, topics}`。
+   - 更新 topics：**GitHub 的 PATCH repo 不改 topics**，必须用 PUT topics 接口（保留原 topics + 追加 `ai-card`）：
+     ```bash
+     gh api repos/<owner>/<repo>/topics -X PUT --input - <<< '{"names":["<原 topic1>","<原 topic2>","ai-card"]}'
+     ```
+     或 REST：`PUT https://api.github.com/repos/<owner>/<repo>/topics`，body `{"names":[...]}`。
+   - 注意：PATCH repo 里带上 `topics` 字段会被 GitHub 静默忽略（返回 200 但 topics 不变）。
 4. **写魔搭（ModelScope）数据集简介（description）**
    - 仓库名：项目字段 `modelscopeRepo`；没有则按 GitHub 仓库名 / npm 包名末段推导（`chendb/<repo>`）。
    - 令牌：环境变量 `STEWARD_MODELSCOPE_TOKEN` 或 `STEWARD_MODELSCOPE_TOKEN_FILE` 指向的文件（不要把令牌写进日志/台账/git）。
