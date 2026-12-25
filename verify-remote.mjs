@@ -76,9 +76,9 @@ const pkgSnap = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const ver = pkgSnap.version
 check('快照版本可读', /^\d+\.\d+\.\d+$/.test(ver), ver)
 const run = await svc.pipeline.startRun({ projectId: p2.id, version: ver, allowRegression: true, reason: 'verify' }, 'verify')
-check('run 启动', run.status === 'running' && run.steps.length === 12)
+check('run 启动', run.status === 'running' && run.steps.length === 13)
 const expectSkip = new Set(['git-clean', 'build', 'test'])
-const expectDryPublish = ['npm-publish', 'mirror-verify', 'github-push', 'market-pr']
+const expectDryPublish = ['npm-publish', 'mirror-verify', 'modelscope-sync', 'github-push', 'market-pr']
 for (const st of run.steps) {
   try { await svc.pipeline.executeStep(run.id, st.name, { confirm: true }) } catch (e) { console.log(`  step ${st.name} threw: ${e.code} ${e.message}`) }
 }

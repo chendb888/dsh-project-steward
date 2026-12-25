@@ -14,6 +14,7 @@ export const builtinTemplates = [
       s('secrets-check', 'auto-check', { checker: 'config-secrets-check' }),
       s('npm-publish', 'auto-publish', { publishAction: 'npm-publish' }),
       s('mirror-verify', 'auto-publish', { publishAction: 'mirror-verify' }),
+      s('modelscope-sync', 'auto-publish', { publishAction: 'modelscope-sync' }),
       s('github-push', 'auto-publish', { publishAction: 'github-push' }),
       s('market-pr', 'auto-publish', { publishAction: 'market-pr' }),
     ],

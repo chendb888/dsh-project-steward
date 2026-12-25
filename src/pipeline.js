@@ -259,7 +259,7 @@ export class Pipeline {
 }
 
 function publishCategory(action) {
-  const map = { 'npm-publish': 'npm-registry', 'mirror-verify': 'mirror', 'github-push': 'source-repo', 'github-release': 'source-repo', 'market-pr': 'plugin-market', 'itch-butler': 'game-store', 'docker-push': 'container-registry', 'web-deploy': 'web-deploy' }
+  const map = { 'npm-publish': 'npm-registry', 'mirror-verify': 'mirror', 'modelscope-sync': 'model-community', 'github-push': 'source-repo', 'github-release': 'source-repo', 'market-pr': 'plugin-market', 'itch-butler': 'game-store', 'docker-push': 'container-registry', 'web-deploy': 'web-deploy' }
   return map[action]
 }
 function extractChangelog(project, version) {

@@ -1,3 +1,13 @@
+## [0.2.18] - 2026-12-25
+
+### Added
+- **一键部署全市场新增「魔搭同步（modelscope-sync）」步骤**：发布流水线自动把当前版本推送到魔搭社区数据集仓库 chendb/dsh-project-steward（国内镜像），版本来源仍是 GitHub 发布的版本（npm 包即该 tag 的发布产物）；推送后魔搭渠道自动建/迁移 listing 为 listed。
+  - 步骤：取当前版本 tgz（本地 npm pack，失败回退从 npm 下载）→ 匿名克隆魔搭仓库 → 为当前 tgz 追加 .gitattributes 排除规则（魔搭默认把 *.tgz 路由到 Git LFS，普通 clone 只会得到指针）→ 放入 README/LICENSE、仅保留当前版本 tgz → 提交推送，输出全部脱敏。
+  - 令牌：STEWARD_MODELSCOPE_TOKEN 环境变量或 STEWARD_MODELSCOPE_TOKEN_FILE 指向的令牌文件；不进日志/台账/git。未配置令牌时该步骤失败但不阻断其余渠道（可重跑）。
+  - dry-run 下只显示 [dry-run] 魔搭同步，不真实推送、不建 listing。
+
+### Fixed
+- deployAll 渠道类别映射与 _platformUrl 支持 model-community（魔搭）渠道；publishActions / 内置模板 / 	pl-deploy-all 模板同步加入 modelscope-sync。
 # Changelog
 
 本文件记录 `@chendb888/dsh-project-steward`（项目管家）逐版本变更。

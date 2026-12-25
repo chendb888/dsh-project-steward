@@ -17,7 +17,7 @@
 
 ### 功能清单（全部功能）
 - **分区货架**：按项目类型分区、按上架状态上架展示，商品显示下载/浏览/克隆/留言。
-- **一键部署全市场工作流**：扫描本地代码与远程仓库（npm / GitHub）→ 勾选项目 → 自动纳管/导入并发布到 npm、npmmirror、GitHub、DSH 市场；发布前门禁校验版本说明、README/CHANGELOG 与 AI 卡片。
+- **一键部署全市场工作流**：扫描本地代码与远程仓库（npm / GitHub）→ 勾选项目 → 自动纳管/导入并发布到 npm、npmmirror、GitHub、DSH 市场、**魔搭社区（ModelScope）**；发布前门禁校验版本说明、README/CHANGELOG 与 AI 卡片。
 - **版本管理与回滚**：查看全部版本与更新说明，任意非当前版本可回滚（npm latest / GitHub Latest Release / npmmirror 跟随 / DSH 市场跟随）；可编辑、补全版本说明。
 - **AI 卡片（功能说明）**：每个上架项目的 README 必须包含本卡片（功能 + 用法 + 版本），AI 可用 `steward_ai_card` 读取并帮助用户使用。
 - **运营数据采集**：npm/npmmirror 下载、GitHub 浏览/克隆/留言、DSH 市场统计；定时采集 + 手动刷新。
@@ -29,7 +29,8 @@
 1. 安装：`dsh plugin --profile web add @chendb888/dsh-project-steward`
 2. 打开：在 DSH 对话界面的「我的店铺」页签打开（或直接对 AI 说「打开项目管家」）。
 3. 常用操作：
-   - 发布/同步：顶部「🚀 一键部署全市场」→ 扫描 → 勾选项目 → 部署。
+   - 发布/同步：顶部「🚀 一键部署全市场」→ 扫描 → 勾选项目 → 部署（会同步到魔搭社区，需配置魔搭令牌：环境变量 STEWARD_MODELSCOPE_TOKEN 或 STEWARD_MODELSCOPE_TOKEN_FILE 指向令牌文件）。
+   - 魔搭国内镜像：https://modelscope.cn/datasets/chendb/dsh-project-steward （版本由 GitHub 管理，发布流水线自动同步）。
    - 看数据：店铺概况「销售统计」；点商品行看分渠道明细；点留言数打开留言板。
    - 版本管理：左侧「🧬 版本管理」看版本/说明/回滚；AI 卡片在版本管理页顶部展示，可展开检查（发布时 AI 会自动生成/更新 README 里的 AI 卡片，无需单独操作）。
 4. 不会用怎么办（给 AI 的指引）：调用 `steward_ai_card` 读取本项目卡片 → 按「功能清单」逐条说明 → 按「如何使用」给出步骤与示例；需要发布/回滚时用 `steward_deploy_all` / `steward_versions` / `steward_rollback`。

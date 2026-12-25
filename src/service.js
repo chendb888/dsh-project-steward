@@ -118,6 +118,7 @@ export class StewardService {
       s('ai-card', 'auto-publish', { publishAction: 'ai-card', blocking: true }),
       s('npm-publish', 'auto-publish', { publishAction: 'npm-publish' }),
       s('mirror-verify', 'auto-publish', { publishAction: 'mirror-verify' }),
+      s('modelscope-sync', 'auto-publish', { publishAction: 'modelscope-sync' }),
       s('github-push', 'auto-publish', { publishAction: 'github-push' }),
       s('github-release', 'auto-publish', { publishAction: 'github-release' }),
       s('market-pr', 'auto-publish', { publishAction: 'market-pr', mode: 'ensure' }),
@@ -142,7 +143,7 @@ export class StewardService {
       ? all.filter(p => opts.projectIds.includes(p.id))
       : opts.projectId ? [this.getProject(opts.projectId)].filter(Boolean) : all
     const fetchImpl = this.pipeline.publishIo?.fetch || globalThis.fetch
-    const catOfAction = { 'npm-publish': 'npm-registry', 'mirror-verify': 'mirror', 'github-push': 'source-repo', 'github-release': 'source-repo', 'market-pr': 'plugin-market', 'itch-butler': 'game-store', 'docker-push': 'container-registry', 'web-deploy': 'web-deploy' }
+    const catOfAction = { 'npm-publish': 'npm-registry', 'mirror-verify': 'mirror', 'modelscope-sync': 'model-community', 'github-push': 'source-repo', 'github-release': 'source-repo', 'market-pr': 'plugin-market', 'itch-butler': 'game-store', 'docker-push': 'container-registry', 'web-deploy': 'web-deploy' }
     const results = []
     for (const project of targets) {
       const out = { projectId: project.id, name: project.name, version: null, runId: null, runStatus: null, channels: [], steps: [], warnings: [] }

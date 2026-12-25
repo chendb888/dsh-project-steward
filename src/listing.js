@@ -107,6 +107,10 @@ export class ListingMgr {
     const repo = githubRepoFor(project, rootPath)
     if (action === 'npm-publish') return pkg?.name ? `https://www.npmjs.com/package/${pkg.name}` : channel.url
     if (action === 'mirror-verify') return pkg?.name ? `https://npmmirror.com/package/${pkg.name}` : channel.url
+    if (action === 'modelscope-sync') {
+      if (evidence?.command && /^https?:\/\/modelscope\.cn/.test(evidence.command)) return evidence.command
+      return channel.url || 'https://modelscope.cn'
+    }
     if (action === 'github-push' || action === 'github-release') {
       if (evidence?.command && /^https?:\/\/github\.com/.test(evidence.command)) return evidence.command
       return repo ? `https://github.com/${repo.owner}/${repo.repo}` : channel.url

@@ -2,7 +2,7 @@
 // 远程-only 项目（GitHub / npm 源快照）同样可以执行真实发布与市场 PR：快照目录即发布工作区。
 // 每动作返回 Evidence；结果可驱动 listing 迁移（pipeline._maybeComplete 读取 published/submitted 标记）。
 import { spawnSync } from 'node:child_process'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync, existsSync, appendFileSync, copyFileSync, renameSync, readdirSync, rmSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { isRemote, remoteSourceKind, githubRepoFor, parseGitHubRepo } from '../remote.js'
 import { extractAiCardSection, extractReadmeFeatures, extractReadmeUsage, buildAiCardSection, insertAiCardIntoReadme } from '../ai-card.js'
@@ -152,6 +152,105 @@ async function marketPr({ project, run, root, io, fetchImpl, token }) {
 // 创建一个 GitHub Release（远程 GitHub 源发布用；tag 已存在则跳过）
 import { extractVersionSection } from '../changelog.js'
 
+// 魔搭（ModelScope）国内镜像仓库：固定数据集仓库地址（可作为发布配置覆盖）。
+// 版本来源始终是 GitHub 发布的版本（npm 包 = 该 tag 的发布产物）；魔搭只作为国内镜像，
+// 每次发布把当前版本 tgz + README + LICENSE 推到魔搭数据集仓库，并保持「仅保留当前版本 tgz」。
+export const MODELSCOPE_DEFAULT_REPO = 'chendb/dsh-project-steward'
+export const MODELSCOPE_DEFAULT_URL = 'https://www.modelscope.cn/datasets/chendb/dsh-project-steward.git'
+export function modelscopeRepoFor(project, root, io) {
+  return io?.modelscopeRepo || process.env.STEWARD_MODELSCOPE_REPO || MODELSCOPE_DEFAULT_REPO
+}
+
+// 读取魔搭访问令牌：优先 io.modelscopeToken，其次环境变量 STEWARD_MODELSCOPE_TOKEN，
+// 再其次本地 token 文件（STEWARD_MODELSCOPE_TOKEN_FILE）。令牌不进日志/台账/git。
+export function resolveModelscopeToken(io) {
+  if (io && Object.prototype.hasOwnProperty.call(io, 'modelscopeToken')) return io.modelscopeToken || null
+  const env = process.env.STEWARD_MODELSCOPE_TOKEN
+  if (env) return env.trim()
+  const file = process.env.STEWARD_MODELSCOPE_TOKEN_FILE
+  if (file) {
+    try { const t = readFileSync(file, 'utf8').trim(); if (t) return t } catch { /* 无文件 */ }
+  }
+  return null
+}
+
+const redactToken = (s, token) => {
+  let out = String(s || '')
+  if (token) out = out.split(token).join('***')
+  return out
+}
+
+// 魔搭同步：dry-run 安全；真实执行需要魔搭令牌。返回 Evidence（published:true → 自动上架 listing）。
+async function modelscopeSync({ project, run, root, io, runCmd, repo }) {
+  const version = String(run.version || '')
+  const pkg = readPkg(root)
+  if (!pkg?.name || !version) return ev('modelscope-sync：缺少 package.json name 或发布版本', { exitCode: 1 })
+  const token = resolveModelscopeToken(io)
+  if (!token) return ev('modelscope-sync：缺少魔搭访问令牌（设置 STEWARD_MODELSCOPE_TOKEN 或 STEWARD_MODELSCOPE_TOKEN_FILE）', { exitCode: 1 })
+  const scopeRepo = repo || MODELSCOPE_DEFAULT_REPO
+  const tgzName = `${pkg.name.replace(/^@/, '').replace(/\//g, '-')}-${version}.tgz`
+  const npmTgz = `https://registry.npmjs.org/${pkg.name.replace('/', '%2f')}/-/${tgzName}`
+  const url = `https://www.modelscope.cn/datasets/${scopeRepo}.git`
+  const work = join(root, `.steward-modelscope-${process.pid}-${Date.now()}`)
+  const out = []
+  const run2 = (cmd, args, cwd) => {
+    const r = runCmd(cmd, args, cwd)
+    out.push(redactToken(r.out || '', token))
+    return r
+  }
+  try {
+    // 临时目录需先创建：npm pack / curl -o 不会自动建父目录
+    mkdirSync(work, { recursive: true })
+    // 1) 取当前版本 tgz：优先本地打包（与 npm publish 产物一致）
+    let haveTgz = false
+    const localPack = run2('npm', ['pack', '--pack-destination', work], root)
+    if (localPack.code === 0 && existsSync(join(work, tgzName))) haveTgz = true
+    if (!haveTgz) {
+      const dl = run2('curl', ['-fsSL', npmTgz, '-o', join(work, tgzName)], root)
+      if (dl.code === 0 && existsSync(join(work, tgzName))) haveTgz = true
+    }
+    if (!haveTgz) return ev(`modelscope-sync：无法取得 ${tgzName}（本地打包与 npm 下载均失败）`, { exitCode: 1, outputTail: redactToken(out.join('\n').slice(-1500), token) })
+    // 2) 匿名克隆魔搭仓库（用干净 URL，令牌只用于 push）
+    const clone = run2('git', ['clone', '--depth', '1', url, work], root)
+    if (clone.code !== 0 || !existsSync(join(work, '.git'))) return ev(`modelscope-sync：克隆魔搭仓库 ${scopeRepo} 失败`, { exitCode: 1, outputTail: redactToken(out.join('\n').slice(-1500), token) })
+    // 3) 魔搭默认 .gitattributes 会把 *.tgz 路由到 Git LFS → 普通 clone 只得指针；
+    //    为当前 tgz 追加排除规则（放在文件末尾，最后匹配生效）
+    try {
+      const ga = readFileSync(join(work, '.gitattributes'), 'utf8')
+      if (!ga.includes(`${tgzName} -filter`)) appendFileSync(join(work, '.gitattributes'), `\n${tgzName} -filter -diff -merge -text\n`)
+    } catch { /* 无 .gitattributes 时由 git 默认策略处理 */ }
+    // 4) 放 README + LICENSE（本地仓库有则带上；README 的版本号随发布更新）
+    const readme = join(root, 'README.md')
+    if (existsSync(readme)) copyFileSync(readme, join(work, 'README.md'))
+    for (const lic of ['LICENSE', 'LICENSE.md', 'LICENSE.txt']) if (existsSync(join(root, lic))) { copyFileSync(join(root, lic), join(work, lic)); break }
+    // 5) 仅保留当前版本 tgz（避免旧包堆积）
+    for (const f of readdirSync(work)) {
+      if (f.endsWith('.tgz') && f !== tgzName) rmSync(join(work, f), { force: true })
+    }
+    run2('git', ['config', 'user.name', 'dsh-project-steward'], work)
+    run2('git', ['config', 'user.email', 'steward@localhost'], work)
+    run2('git', ['add', '-A'], work)
+    // 没有任何变更 → 视为已同步（幂等）
+    const st = run2('git', ['status', '--porcelain'], work)
+    if (!String(st.out || '').trim()) {
+      return ev(`modelscope-sync：魔搭仓库 ${scopeRepo} 已是 ${pkg.name}@${version}，无需推送`, { exitCode: 0, skipped: true, published: true, command: `https://modelscope.cn/datasets/${scopeRepo}` })
+    }
+    const commit = run2('git', ['commit', '-m', `同步 ${pkg.name}@${version} 到魔搭（tgz + README/LICENSE）`], work)
+    if (commit.code !== 0) return ev('modelscope-sync：提交魔搭仓库失败', { exitCode: 1, outputTail: redactToken(out.join('\n').slice(-1500), token) })
+    // 6) 推送：令牌只出现在进程参数中且输出全部脱敏；origin 保持无令牌 URL
+    const push = run2('git', ['push', `https://oauth2:${token}@www.modelscope.cn/datasets/${scopeRepo}.git`, 'HEAD:master'], work)
+    if (push.code !== 0) return ev(`modelscope-sync：推送魔搭仓库 ${scopeRepo} 失败`, { exitCode: 1, outputTail: redactToken(out.join('\n').slice(-1500), token) })
+    return ev(`modelscope-sync：已同步 ${pkg.name}@${version} 到魔搭 ${scopeRepo}`, {
+      exitCode: 0, published: true, command: `https://modelscope.cn/datasets/${scopeRepo}`,
+      tgz: tgzName, outputTail: redactToken(out.join('\n').slice(-800), token),
+    })
+  } catch (e) {
+    return ev(`modelscope-sync：${redactToken(String(e.message || e), token)}`, { exitCode: 1 })
+  } finally {
+    try { rmSync(work, { recursive: true, force: true }) } catch { /* 清理失败不影响结果 */ }
+  }
+}
+
 async function githubRelease({ run, root, io, fetchImpl, token, project }) {
   const repo = githubRepoFor(project, root)
   if (!repo) return ev('github-release：无法确定 GitHub 仓库', { exitCode: 1 })
@@ -175,6 +274,7 @@ async function githubRelease({ run, root, io, fetchImpl, token, project }) {
 export const publishActions = {
   'npm-publish': { channelCategory: 'npm-registry', label: 'npm 发布' },
   'mirror-verify': { channelCategory: 'mirror', label: '镜像同步核验' },
+  'modelscope-sync': { channelCategory: 'model-community', label: '魔搭同步（国内镜像仓库）' },
   'github-push': { channelCategory: 'source-repo', label: 'GitHub 推送' },
   'github-release': { channelCategory: 'source-repo', label: 'GitHub Release' },
   'market-pr': { channelCategory: 'plugin-market', label: '市场 PR 提交/更新' },
@@ -404,6 +504,9 @@ export async function executePublish(action, { project, run, channel, dryRun = t
   }
   if (action === 'github-release') {
     return githubRelease({ run, root, io, fetchImpl, token: resolveGhToken(io), project })
+  }
+  if (action === 'modelscope-sync') {
+    return modelscopeSync({ project, run, root, io, runCmd, repo: modelscopeRepoFor(project, root, io) })
   }
   if (action === 'market-pr') {
     return marketPr({ project, run, root, io, fetchImpl, token: resolveGhToken(io) })
