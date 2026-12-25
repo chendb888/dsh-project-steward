@@ -80,9 +80,11 @@ export async function discoverCompetitors(project, opts = {}) {
       }
     } catch {}
   }
-  // 魔搭（ModelScope）数据集搜索：公开 OpenAPI，与 npm/GitHub 并列作为国内 AI 社区的竞品来源
+  // 魔搭（ModelScope）数据集搜索：公开 OpenAPI，与 npm/GitHub 并列作为国内 AI 社区的竞品来源。
+  // 产品名常是中文（如「Project Steward · 项目管家」），魔搭按英文仓库 id 检索 → 同时用「项目名 + 英文短名（包名/仓库名末段 / 中文前的英文词）」多关键词搜索并去重。
+  for (const kw of msKeywords(project, keyword)) {
   try {
-    const q = new URLSearchParams({ search: keyword, page_size: '10', page_number: '1' })
+    const q = new URLSearchParams({ search: kw, page_size: '10', page_number: '1' })
     const r = await f(`https://modelscope.cn/openapi/v1/datasets?${q}`)
     if (r && r.ok !== false) {
       const j = await r.json()
@@ -97,6 +99,7 @@ export async function discoverCompetitors(project, opts = {}) {
       }
     }
   } catch {}
+  }
   // 标准化为 MarketCompetitor 形状（去重 by url；再次排除自身）
   const seen = new Set()
   const competitors = []
@@ -113,4 +116,30 @@ export async function discoverCompetitors(project, opts = {}) {
     })
   }
   return competitors
+}
+
+// 魔搭检索关键词：优先「具体名」（完整短名、仓库名、npm 包名末段、带连字符的英文词组）；没有具体名时用项目名里的英文词兜底。
+// 目的：避开「project / steward」这类泛词把不相关数据集（WordProject / project Gutenberg…）捞进来。
+function msKeywords(project, keyword) {
+  const strong = new Set(), weak = new Set()
+  const addTo = (set, s) => { const v = String(s || '').trim(); if (v && /[a-z0-9]/i.test(v) && !/^\d+$/.test(v)) set.add(v.toLowerCase()) }
+  const k = String(keyword || '').trim()
+  if (k && /^[a-z0-9][a-z0-9._-]*$/i.test(k)) addTo(strong, k) // 纯英文名关键词直接用
+  const texts = [project.name, project.notes, project.remote, project.rootPath].filter(Boolean).join(' ')
+  // GitHub / npm / 魔搭 地址里的仓库名（末段）
+  for (const m of texts.matchAll(/(?:github\.com\/|npmjs\.com\/package\/|modelscope\.cn\/(?:datasets|models)\/)([a-z0-9._-]+)(?:\/([a-z0-9._-]+))?/gi)) addTo(strong, m[2] || m[1])
+  // 记录里写的「npm 包名 @scope/name」→ name
+  for (const m of texts.matchAll(/(?:npm\s*包名|包名|package)\s*[:：]?\s*@?[a-z0-9._-]+\/([a-z0-9._-]+)/gi)) addTo(strong, m[1])
+  // 项目名里的英文词：「Project Steward · 项目管家」→ 连续英文词组成短语（project steward）+ 单个词兜底
+  const words = String(project.name || '').split(/[^\w.@-]+/i).filter(w => /[a-z0-9]/i.test(w) && !/^\d+$/.test(w))
+  // 常用泛词（project / plugin / app / tool…）不单独作为魔搭检索词，避免召回大量不相关数据集
+  const STOP = new Set(['project', 'projects', 'plugin', 'plugins', 'app', 'apps', 'tool', 'tools', 'board', 'manager', 'ste­ward', 'dsh'])
+  for (const w of words) if (!STOP.has(w.toLowerCase())) addTo(weak, w)
+  const phrase = words.filter(w => !STOP.has(w.toLowerCase())).join(' ')
+  if (phrase && words.length >= 2) addTo(weak, phrase)
+  // 带连字符的英文词组（如「dsh-plugin」「project-board」）也视为具体名
+  for (const m of String(project.name || '').matchAll(/[a-z0-9]+(?:-[a-z0-9]+)+/gi)) addTo(strong, m[0])
+  // 具体名在前；再补几个非停用词的弱关键词（总数 ≤ 4，避免请求过多）
+  const list = [...strong, ...[...weak].filter(w => !strong.has(w))]
+  return list.slice(0, 4)
 }
