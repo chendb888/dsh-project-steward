@@ -14,7 +14,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms))
 export function defaultRunCmd(cmd, args, cwd) {
   try {
     // Windows 下 npm 是 npm.cmd，shell:false 会 ENOENT（spawnSync npm 失败）
-    const r = spawnSync(cmd, args, { cwd, encoding: 'utf8', timeout: 300000, shell: process.platform === 'win32' })
+    // shell:true 时参数按空格拼接：含空格/特殊字符的参数必须加引号，否则被拆散
+    const safeArgs = process.platform === 'win32'
+      ? args.map(a => /[\s"&|<>^()]/.test(String(a)) ? `"${String(a).replace(/"/g, '\\"')}"` : a)
+      : args
+    const r = spawnSync(cmd, safeArgs, { cwd, encoding: 'utf8', timeout: 300000, shell: process.platform === 'win32' })
     const out = ((r.stdout || '') + (r.stderr || '')).slice(-4096)
     return { code: r.status ?? 1, out }
   } catch (e) { return { code: 1, out: String(e.message || e) } }
