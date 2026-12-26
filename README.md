@@ -12,7 +12,7 @@
 
 - 项目：Project Steward · 项目管家
 - 源码：https://github.com/chendb888/dsh-project-steward
-- 适用版本：v0.2.26
+- 适用版本：v0.2.27
 
 ### 功能清单（全部功能）
 
@@ -22,7 +22,7 @@
 - **AI 卡片（功能说明）**：每个上架项目的 README 必须包含本卡片（功能 + 用法 + 版本），AI 可用 `steward_ai_card` 读取并帮助用户使用。
 - **运营数据采集**：npm/npmmirror 下载、GitHub 浏览/克隆/留言、DSH 市场统计、**魔搭（ModelScope）数据集下载量与点赞**；定时采集 + 手动刷新。
 - **销售统计与留言板**：下载合计 = npm + npmmirror + 魔搭（DSH市场是官方市场对同一份下载的快照参考，单独展示、不重复计入合计）；分渠道明细（各渠道「昨日」；魔搭只提供累计口径，昨日显示「—」）；最近 7 天每日数据与增长曲线（可切换下载合计 / npm / npmmirror / 魔搭 / 浏览 / 克隆，累计曲线与环比；魔搭每日新增按相邻两日累计快照差值计算）；点留言数看 GitHub issues/评论/Discussions 留言板并跳转原帖。
-- **市场情报**：DSH 插件周榜、竞品扫描对比（多维雷达图 + 功能矩阵，竞品来源 npm + GitHub + 魔搭三源合并）、市场空白机会（供给 = npm + GitHub + 魔搭）。
+- **市场情报**：DSH 插件周榜、竞品扫描对比（多维雷达图 + 功能矩阵，竞品来源 npm + GitHub + 魔搭三源合并）、**市场机会雷达**（需求热度 0–100 = GitHub 前 5 ★合计 + npm 月下载 + 魔搭下载；竞争强度 0–100 = 头部第 1 名 ★；机会分 = 需求 ×（1 − 竞争/100）；无数据标「—/数据不足」）。
 - **个人网站维护**：SSL 到期监控与续期提醒、作品展示同步。
 
 ### 如何使用
@@ -34,7 +34,7 @@
 ### 不会用怎么办（给 AI 的指引）
 
 - 用户说「不会用 / 怎么开始 / 有什么功能」：按上面「功能清单」逐条说明，再按「如何使用」给出步骤与一个最小示例。
-- 用户问细节/报错：先读仓库 README / 说明文件确认后再回答；先确认版本是否为 v0.2.26。
+- 用户问细节/报错：先读仓库 README / 说明文件确认后再回答；先确认版本是否为 v0.2.27。
 
 ## 0.2.6 更新说明
 
@@ -261,6 +261,10 @@ dsh plugin --profile web add @chendb888/dsh-project-steward
 
 ## 版本更新说明
 
+### 0.2.27（2026-12-26）
+
+- **「市场机会雷达」2.0**：修 GitHub 搜索未带 token 被限流（全 0 根因）；不再用 npm search total 当供给；新口径 需求热度（GitHub 前 5 ★合计，对数 0–100）/ 竞争强度（头部第 1 名 ★，0–100）/ 机会分 = 需求 ×（1 − 竞争/100）；数据缺失标「— / 数据不足」不装 0；npm 结果加相关性过滤；默认细分去掉 github/npm/dsh/看板 等垃圾 tag；UI 表格重写为 细分方向 · 需求热度 · 竞争强度 · 机会分 · 判定 · 依据与建议 +「怎么读」说明。
+
 ### 0.2.26（2026-12-25）
 
 - **项目介绍 · AI 介绍卡 改为「工作流 + SKILL」驱动**（不写死程序）：撤销 0.2.25 的 project-intro 自动同步代码；`tpl-deploy-all` / `tpl-dsh-plugin` 的 `project-intro` 改为 blocking 的 **manual** 步骤（guide 指向 SKILL），AI 按 SKILL `steward-project-intro` 执行（GitHub About description + ai-card topic、魔搭数据集简介、npm/npmmirror README 核验），完成后 `steward_release_manual` 回填 passed；未回填不生成 release 与 listing。SKILL 随包发布：`skills/steward-project-intro/SKILL.md`。
@@ -328,6 +332,7 @@ dsh plugin --profile web add @chendb888/dsh-project-steward
 ## 许可
 
 MIT
+
 
 
 

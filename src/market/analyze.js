@@ -6,6 +6,7 @@ import { buildComparison } from './features.js'
 import { isRemote } from '../remote.js'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { spawnSync } from 'node:child_process'
 
 const now = () => new Date().toISOString()
 const defaultFetch = (...a) => globalThis.fetch(...a)
@@ -106,29 +107,25 @@ export class Market {
   }
 
   async gaps(channelIds, actor = 'agent', opts = {}) {
-    // R34：真实市场空白研判——按细分 niche 实搜平台供给+需求代理+竞争强度，多因子打分（非简单比值）。
+    // 市场机会雷达 2.0：
+    //   需求热度 = GitHub 前 5 仓库 star 合计（对数刻度 0–100，10 万★=100）；另参考 npm 前 5 月下载、魔搭前 5 下载。
+    //   竞争强度 = GitHub 第 1 名 star 换算 0–100（10 万★=100）——头部越强，越难切入。
+    //   机会分   = 需求热度 × (100 − 竞争强度) / 100。
+    // 任何数据源取不到（如 GitHub 限流）→ 标记「数据不足」/「—」，不再把缺失当 0；GitHub 搜索必须带 token（未鉴权会被限流返回空）。
     const f = this.fetch || defaultFetch
     const niches = opts.niches || this._defaultNiches()
-    // R36：每次重算清空旧空白记录（避免旧假数据/重复累积残留）
     this.store.data['market-gaps'].clear()
     this.store._writeCollection('market-gaps')
     const gaps = []
     for (const niche of niches.slice(0, opts.limit || 8)) {
       const probe = await this._probeNiche(niche, f)
-      // 供给 = npm + GitHub + 魔搭（国内 AI 社区）
-      const supply = probe.npmTotal + probe.ghTotal + probe.msTotal
-      const demand = probe.topStarsSum // 需求代理：头部产品 star/likes 总量（已被验证的兴趣）
-      const competition = probe.avgStars // 竞争强度：头部平均 star/likes
-      const demandFactor = Math.min(1, demand / 1000)
-      const scarcityFactor = 1 / Math.log10(supply + 10)
-      const weaknessFactor = 1 - Math.min(1, competition / 500)
-      const gapScore = round(demandFactor * scarcityFactor * weaknessFactor * 100, 1)
-      const verdict = gapScore >= 25 ? '空白机会显著' : gapScore >= 10 ? '潜在机会' : demand < 50 ? '需求未验证' : '竞争饱和'
+      const s = scoreNiche(probe)
       const gap = MarketGap.parse({
         id: genId('mg'), category: niche, niche, channelIds: [],
-        supplyCount: supply, demandSignal: demand, competition: round(competition, 1), gapScore,
-        demandBasis: `npm 供给 ${probe.npmTotal} + GitHub 供给 ${probe.ghTotal} + 魔搭供给 ${probe.msTotal}；头部 star/likes 合计 ${demand}，平均 ${round(competition, 1)}`,
-        opportunity: `「${niche}」${verdict}：市场供给 ${supply} 个（npm/GitHub/魔搭），头部需求信号 ${demand} star/likes，竞争强度 ${round(competition, 1)}。${gapScore >= 10 ? '供给相对稀缺或 incumbent 较弱，可切入。' : '需求未验证或竞争饱和，慎入。'}`,
+        supplyCount: probe.github.length, demandSignal: s.ghTop5, competition: s.competitionScore,
+        gapScore: s.opportunity, demandScore: s.demandScore, competitionScore: s.competitionScore,
+        grade: s.grade, action: s.action, demandEvidence: s.demandEvidence, competitionEvidence: s.competitionEvidence,
+        demandBasis: s.basis, opportunity: s.text,
         examples: probe.evidence.map(e => e.name), evidence: probe.evidence, fetchedAt: now(),
       })
       await this.store.create('market-gaps', gap, actor, 'market-gap')
@@ -138,53 +135,75 @@ export class Market {
   }
 
   _defaultNiches() {
-    // 结合本店项目领域 + 通用热门细分
-    const base = ['dsh plugin', 'project board kanban', 'insurance claim assistant', 'cargo insurance', 'underwriting assistant', 'godot strategy game', 'ai agent tool', 'llm workflow automation']
-    const fromProjects = this.service.listProjects().flatMap(p => (p.tags || []).slice(0, 1))
-    return [...new Set([...fromProjects, ...base])]
+    // 细分方向只取有意义的词：基础清单 + 项目 tags（过滤 github/npm/dsh/看板 这类泛词）
+    const base = ['dsh plugin', 'project board kanban', 'ai project management', 'insurance claim assistant', 'cargo insurance', 'underwriting assistant', 'ai agent tool', 'llm workflow automation', 'godot strategy game']
+    const JUNK = /^(github|npm|dsh|看板|可视化|白盒|插件|工具|ai)$/i
+    const tags = this.service.listProjects().flatMap(p => p.tags || []).map(t => String(t).trim()).filter(t => t && !JUNK.test(t))
+    return [...new Set([...base, ...tags])].slice(0, 8)
+  }
+
+  // GitHub token（搜索 API 未鉴权 10 次/分钟、很快限流 → 之前需求/竞争全 0 的根因）
+  _githubToken() {
+    if (this._ghTok !== undefined) return this._ghTok
+    let t = process.env.GITHUB_TOKEN || process.env.GH_TOKEN || ''
+    if (!t) {
+      try { const r = spawnSync('gh', ['auth', 'token'], { encoding: 'utf8', timeout: 10000 }); t = r.status === 0 ? String(r.stdout || '').trim() : '' } catch {}
+    }
+    this._ghTok = t
+    return t
   }
 
   async _probeNiche(niche, f) {
-    let npmTotal = 0, ghTotal = 0, msTotal = 0, topStarsSum = 0, avgStars = 0
-    let ghStarAvg = null, msStarAvg = null
-    const evidence = []
+    const out = { niche, github: [], npm: [], modelscope: [], evidence: [], notes: [] }
+    // 1) GitHub 仓库搜索（带 token）
     try {
-      const r = await f(`https://registry.npmjs.org/-/v1/search?text=${encodeURIComponent(niche)}&size=5`)
+      const headers = { Accept: 'application/vnd.github+json', 'User-Agent': 'dsh-project-steward' }
+      const token = this._githubToken()
+      if (token) headers.Authorization = `Bearer ${token}`
+      const r = await f(`https://api.github.com/search/repositories?q=${encodeURIComponent(niche)}&per_page=5&sort=stars`, { headers })
       const j = await r.json()
-      npmTotal = j.total || 0
-      for (const o of (j.objects || []).slice(0, 3)) {
-        const p = o.package || {}
-        evidence.push({ name: p.name, url: p.links?.npm, downloads: undefined })
+      if (j && Array.isArray(j.items)) {
+        out.github = j.items.slice(0, 5).map(x => ({ name: x.full_name, url: x.html_url, stars: x.stargazers_count || 0, lastUpdate: x.pushed_at || '' }))
+      } else if (j?.message) out.notes.push('GitHub: ' + String(j.message).slice(0, 100))
+    } catch (e) { out.notes.push('GitHub 请求失败') }
+    // 2) npm：前 20 个搜索结果按「细分词命中」过滤（npm 搜索是模糊匹配，会把 assistant-ui、cargo-ai 之类算进来），再取前 5 + 各自近 30 天下载量
+    //    不用 search 的 total —— 它是模糊匹配总数，几十万没参考意义
+    try {
+      const r = await f(`https://registry.npmjs.org/-/v1/search?text=${encodeURIComponent(niche)}&size=20`)
+      const j = await r.json()
+      const all = (j.objects || []).map(o => ({
+        name: o.package?.name,
+        url: o.package?.links?.npm || (o.package?.name ? `https://www.npmjs.com/package/${o.package.name}` : ''),
+        downloads: 0,
+        text: [o.package?.name, o.package?.description, ...(o.package?.keywords || [])].join(' ').toLowerCase(),
+      })).filter(x => x.name)
+      const items = all.filter(it => npmRelevant(it.text, niche)).slice(0, 5)
+      for (const it of items) {
+        delete it.text
+        try {
+          const dr = await f(`https://api.npmjs.org/downloads/point/last-month/${it.name.replace('/', '%2f')}`)
+          const dj = await dr.json()
+          if (Number.isFinite(dj?.downloads)) it.downloads = dj.downloads
+        } catch {}
       }
+      out.npm = items
     } catch {}
-    try {
-      const r = await f(`https://api.github.com/search/repositories?q=${encodeURIComponent(niche)}&per_page=5&sort=stars`, { headers: { Accept: 'application/vnd.github+json' } })
-      const j = await r.json()
-      ghTotal = j.total_count || 0
-      const items = j.items || []
-      const stars = items.map(x => x.stargazers_count || 0)
-      topStarsSum += stars.slice(0, 3).reduce((a, b) => a + b, 0)
-      ghStarAvg = stars.length ? stars.reduce((a, b) => a + b, 0) / stars.length : null
-      for (const x of items.slice(0, 3)) evidence.push({ name: x.full_name, stars: x.stargazers_count, url: x.html_url })
-    } catch {}
-    // 魔搭（ModelScope）数据集搜索：国内 AI 社区供给与热度（likes 作 star 代理）
+
+    // 3) 魔搭（ModelScope）数据集搜索
     try {
       const q = new URLSearchParams({ search: niche, page_size: '5', page_number: '1' })
       const r = await f(`https://modelscope.cn/openapi/v1/datasets?${q}`)
       if (r && r.ok !== false) {
         const j = await r.json()
         const ds = j?.data?.datasets || j?.data?.Datasets || []
-        msTotal = j?.data?.total_count ?? ds.length
-        const likes = ds.map(d => Number(d.likes) || 0)
-        topStarsSum += likes.slice(0, 3).reduce((a, b) => a + b, 0)
-        msStarAvg = likes.length ? likes.reduce((a, b) => a + b, 0) / likes.length : null
-        for (const d of ds.slice(0, 2)) evidence.push({ name: d.id || d.display_name || 'modelscope-dataset', stars: Number(d.likes) || 0, url: `https://modelscope.cn/datasets/${d.id}` })
+        out.modelscope = ds.slice(0, 5).map(d => ({ name: d.id || d.display_name, url: `https://modelscope.cn/datasets/${d.id}`, downloads: Number(d.downloads) || 0, likes: Number(d.likes) || 0 }))
       }
     } catch {}
-    // 竞争强度 = GitHub 与魔搭头部平均 star/likes 的均值（各有数据才参与，缺失不臆断）
-    const avgs = [ghStarAvg, msStarAvg].filter(v => v !== null)
-    avgStars = avgs.length ? avgs.reduce((a, b) => a + b, 0) / avgs.length : 0
-    return { npmTotal, ghTotal, msTotal, topStarsSum, avgStars, evidence: evidence.slice(0, 8) }
+    // 证据：GitHub 前 3（接口已 sort=stars）、npm 前 3、魔搭前 2
+    for (const x of out.github.slice(0, 3)) out.evidence.push({ name: x.name, url: x.url, stars: x.stars })
+    for (const x of out.npm.slice(0, 3)) if (x.url) out.evidence.push({ name: x.name, url: x.url, downloads: x.downloads || undefined })
+    for (const x of out.modelscope.slice(0, 2)) out.evidence.push({ name: x.name, url: x.url, stars: x.likes || undefined, downloads: x.downloads || undefined })
+    return out
   }
 
   // R56 · DSH 插件周榜：读官方市场索引，TOP10 + 我的商品排名（缓存1h）
@@ -217,3 +236,60 @@ function uniqueFeatureRatio(project, competitors) {
 function stripPrivate(c) { const { _description, ...rest } = c; return rest }
 function round(n) { return Math.round(n * 100) / 100 }
 function verdictLabel(v) { return { 'worth-continuing': '值得继续', 'needs-differentiation': '需差异化', 'red-ocean-caution': '红海慎入' }[v] }
+
+// ---- 市场机会打分（0–100，对数刻度；透明可解释） ----
+export function scoreNiche(probe) {
+  const gh = probe.github || []
+  const npm = probe.npm || []
+  const ms = probe.modelscope || []
+  const stars = gh.map(x => x.stars || 0).sort((a, b) => b - a)
+  const ghTop5 = stars.slice(0, 5).reduce((a, b) => a + b, 0)
+  const top1 = stars[0] || 0
+  const npmDl = npm.reduce((a, x) => a + (x.downloads || 0), 0)
+  const msDl = ms.reduce((a, x) => a + (x.downloads || 0), 0)
+
+  if (!gh.length && !npm.length && !ms.length) {
+    return { ghTop5: 0, demandScore: undefined, competitionScore: undefined, opportunity: 0, grade: '数据不足',
+      action: (probe.notes && probe.notes[0]) || '三家数据源都没有结果，稍后重试',
+      demandEvidence: '—', competitionEvidence: '—', basis: (probe.notes || []).join('；') || '无数据', text: '数据不足，无法判断' }
+  }
+
+  // 对数刻度 0–100：需求看 GitHub 前 5 星数合计（10 万 → 100 分）；npm 月下载 1000 万 → 100；魔搭下载 100 万 → 100
+  const scale = (v, cap) => (v > 0 ? Math.min(100, Math.round((Math.log10(1 + v) / Math.log10(cap)) * 100)) : 0)
+  const candidate = []
+  if (gh.length) candidate.push(scale(ghTop5, 100000))
+  if (npmDl > 0) candidate.push(scale(npmDl, 10000000))
+  if (msDl > 0) candidate.push(scale(msDl, 1000000))
+  const demandScore = candidate.length ? Math.max(...candidate) : 0
+  const competitionScore = scale(top1, 100000)
+  const opportunity = demandScore > 0 ? Math.round((demandScore * (100 - competitionScore)) / 100) : 0
+
+  let grade, action
+  if (opportunity >= 60) { grade = '机会大'; action = '需求已被验证、头部还不算强——值得优先切入' }
+  else if (opportunity >= 30) { grade = '有机会'; action = '需求中等、竞争一般——找一个更细的切口' }
+  else if (opportunity >= 15) { grade = '竞争激烈'; action = '有需求但头部已经很强——避开正面，做差异' }
+  else if (demandScore < 20) { grade = '需求不足'; action = '需求信号弱——先验证再投入' }
+  else { grade = '红海'; action = '需求很大但头部极强——新进入很难' }
+
+  const fmt = n => Number(n).toLocaleString('en-US')
+  const demandEvidence = `GitHub 前 5 仓库 ★${fmt(ghTop5)} · npm 前 5 月下载 ${fmt(npmDl)} · 魔搭前 5 下载 ${fmt(msDl)}`
+  const competitionEvidence = top1 ? `头部第 1 名 ★${fmt(top1)}` : '无 GitHub 数据'
+  const basis = `需求 ${demandScore}/100（${demandEvidence}）；竞争 ${competitionScore}/100（${competitionEvidence}）；机会 ${opportunity}`
+  const text = `${grade}：需求热度 ${demandScore}/100，竞争强度 ${competitionScore}/100 → 机会分 ${opportunity}/100。${action}。`
+  return { ghTop5, demandScore, competitionScore, opportunity, grade, action, demandEvidence, competitionEvidence, basis, text }
+}
+
+// 细分词：去掉泛词后按非字母数字切词（>=3 字符）
+function nicheTokens(niche) {
+  const STOP = new Set(['ai', 'app', 'apps', 'tool', 'tools', 'assistant', 'plugin', 'plugins', 'the', 'and', 'for', 'with', 'platform', 'system', 'service'])
+  return String(niche || '').toLowerCase().split(/[^a-z0-9]+/).filter(t => t.length >= 3 && !STOP.has(t))
+}
+// npm 模糊搜索结果的相关性过滤：<=2 个词要全部命中；>=3 个词要命中过半
+export function npmRelevant(text, niche) {
+  const toks = nicheTokens(niche)
+  if (!toks.length) return true
+  const t = String(text || '').toLowerCase()
+  const hits = toks.filter(k => t.includes(k)).length
+  const need = toks.length <= 2 ? toks.length : Math.ceil(toks.length / 2)
+  return hits >= need
+}

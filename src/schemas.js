@@ -149,6 +149,10 @@ export const MarketGap = z.object({
   opportunity: z.string(), examples: z.array(z.string()).default([]), fetchedAt: iso,
   niche: z.string().optional(), competition: z.number().optional(),
   demandBasis: z.string().optional(),
+  // 市场机会雷达 2.0：0–100 打分（需求热度 / 竞争强度 / 机会分）+ 白话判定与依据
+  demandScore: z.number().optional(), competitionScore: z.number().optional(),
+  grade: z.string().optional(), action: z.string().optional(),
+  demandEvidence: z.string().optional(), competitionEvidence: z.string().optional(),
   evidence: z.array(z.object({ name: z.string(), stars: z.number().optional(), downloads: z.number().optional(), url: z.string().optional() })).default([]),
 })
 // FR8 个人网站维护（R40）：域名可配置，他人可替换

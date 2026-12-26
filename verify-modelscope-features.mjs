@@ -78,9 +78,10 @@ check('竞品对比：热度 = 我的 (6 GitHub stars + 2 魔搭 likes)=8 / 竞�
 check('竞品对比：摘要提到 npm / GitHub / 魔搭', /npm/.test(report.summary) && /GitHub/.test(report.summary) && /魔搭/.test(report.summary), report.summary)
 check('竞品对比：功能矩阵首行 downloads = 我的下载合计（npm/npmmirror 无 + 魔搭 10）', report.featureComparison?.matrix?.[0]?.downloads === 10, JSON.stringify(report.featureComparison?.matrix?.[0]))
 
-// ---------- 3) 市场空白：供给含魔搭 ----------
+// ---------- 3) 市场空白：新架构打分（需求热度/竞争强度/机会分） ----------
 const gaps = await svc.market.gaps([], 'user', { niches: ['dsh plugin'], limit: 1 })
-check('市场空白：probe 供给计入魔搭（npm + GitHub + 魔搭 total_count）', gaps.length === 1 && /魔搭供给 1/.test(gaps[0].demandBasis), gaps[0]?.demandBasis)
+check('市场空白：新架构打分（demandScore/competitionScore/gapScore 0–100）', gaps.length === 1 && Number.isFinite(gaps[0].demandScore) && Number.isFinite(gaps[0].competitionScore) && gaps[0].gapScore === Math.round(gaps[0].demandScore * (100 - gaps[0].competitionScore) / 100) && !!gaps[0].grade, JSON.stringify({ d: gaps[0].demandScore, c: gaps[0].competitionScore, o: gaps[0].gapScore, grade: gaps[0].grade }))
+check('市场空白：需求依据含魔搭前 5 下载量', /魔搭前 5 下载 33/.test(gaps[0].demandEvidence || ''), gaps[0]?.demandEvidence)
 check('市场空白：证据含魔搭竞品', (gaps[0].evidence || []).some(e => /modelscope/.test(e.url || '')), JSON.stringify((gaps[0].evidence || []).map(e => e.name)))
 
 // ---------- 4) 渠道说明规则：model-community ----------

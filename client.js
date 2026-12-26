@@ -503,21 +503,29 @@ window.__ModuleLoader__.load({
 
     // ---- 市场空白表（多因子）----
     function GapTable({ gaps }) {
-      if (!gaps.length) return h('div', { style: { color: sub, fontSize: '12px' } }, '暂无空白数据。点「刷新空白」实搜各细分市场的供给/需求/竞争。')
-      const head = ['细分市场', '市场供给', '需求(star)', '竞争强度', '空白分', '研判与依据']
+      if (!gaps.length) return h('div', { style: { color: sub, fontSize: '12px' } }, '暂无机会数据。点「刷新空白」实搜各细分市场的需求与竞争。')
+      const head = ['细分方向', '需求热度', '竞争强度', '机会分', '判定', '依据与建议']
+      const scoreColor = v => (v >= 60 ? C.listed : v >= 30 ? C.reviewing : v >= 15 ? C.reviewing : sub)
       const rows = gaps.map(g => {
-        const evText = g.evidence && g.evidence.length ? '头部: ' + g.evidence.slice(0, 3).map(e => e.name).join(', ') : ''
-        const scoreColor = g.gapScore >= 25 ? C.listed : g.gapScore >= 10 ? C.reviewing : sub
+        const ev = (g.evidence || []).slice(0, 3).map(e => e.name).join(' · ')
         return h('tr', { key: g.id },
           h('td', { style: { ...T.td, fontWeight: 600 } }, g.niche || g.category),
-          h('td', { style: T.td }, g.supplyCount),
-          h('td', { style: T.td }, g.demandSignal),
-          h('td', { style: T.td }, g.competition ?? '—'),
-          h('td', { style: { ...T.td, fontWeight: 800, color: scoreColor } }, g.gapScore),
-          h('td', { style: { ...T.td, fontSize: '11px' } }, g.opportunity, evText ? h('div', { style: { color: sub, marginTop: '2px' } }, evText) : null))
+          h('td', { style: T.td, title: g.demandEvidence || '' }, g.demandScore == null ? '—' : g.demandScore + '/100'),
+          h('td', { style: T.td, title: g.competitionEvidence || '' }, g.competitionScore == null ? '—' : g.competitionScore + '/100'),
+          h('td', { style: { ...T.td, fontWeight: 800, color: scoreColor(g.gapScore) } }, g.gapScore),
+          h('td', { style: { ...T.td, fontWeight: 600 } }, g.grade || '—'),
+          h('td', { style: { ...T.td, fontSize: '11px', lineHeight: 1.6 } },
+            h('div', null, g.action || g.opportunity || ''),
+            g.demandEvidence ? h('div', { style: { color: sub, marginTop: '2px' } }, g.demandEvidence) : null,
+            ev ? h('div', { style: { color: sub, marginTop: '2px' } }, '头部：' + ev) : null))
       })
       return h('div', null,
-        h('div', { style: { fontSize: '11px', color: sub, marginBottom: '8px' } }, '多因子研判：空白分 = 需求强度 × 供给稀缺度 × 竞争弱度（实搜 npm + GitHub + 魔搭，非简单比值）。头部产品 star/likes 为需求代理。'),
+        h('div', { style: { fontSize: '11px', color: sub, marginBottom: '8px', lineHeight: 1.8 } },
+          '怎么读：',
+          h('b', null, '需求热度'), '（0–100）＝有多少人在用：GitHub 前 5 仓库 star 合计换算（10 万★=100 分），另参考 npm 前 5 月下载、魔搭前 5 下载。',
+          h('b', null, '竞争强度'), '（0–100）＝头部有多强：GitHub 第 1 名 star 换算（10 万★=100 分）。',
+          h('b', null, '机会分'), '＝ 需求热度 ×（1 − 竞争强度/100），越高越值得切入。',
+          '「—」= 数据源没取到（不代表 0）。鼠标停在分数上看原始依据。'),
         h('table', { style: T.table }, h('thead', null, h('tr', null, head.map(x => h('th', { key: x, style: T.th }, x)))), h('tbody', null, rows)))
     }
 
