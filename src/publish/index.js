@@ -400,6 +400,8 @@ async function ensureAiCard({ project, run, root, fetchImpl, token, runCmd, remo
         if (cur.ok && cur.json?.sha) body.sha = cur.json.sha
         const put = await ghApi(fetchImpl, token, `/repos/${repo.owner}/${repo.repo}/contents/README.md`, { method: 'PUT', body })
         if (!put.ok) throw new Error(`PUT README.md HTTP ${put.status}`)
+        // 同步写回本地快照：后续 npm-publish / modelscope-sync 读的是快照 README，不写回会拿旧 README（无 AI 卡片）去发布
+        writeFileSync(rdPath, next, 'utf8')
         pushed = 'GitHub 已提交'
       } catch (e) { pushed = 'GitHub 提交失败：' + String(e.message || e) }
     } else pushed = '无 GitHub 凭据，仅写入发布快照'

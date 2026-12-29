@@ -1,3 +1,8 @@
+## [0.2.28] - 2026-12-29
+
+### Fixed
+- **ai-card 远程项目写回快照**：`ensureAiCard` 对远程 GitHub 项目只把新 README PUT 到 GitHub，没写回本地快照 → 后续 `npm-publish` / `modelscope-sync` 仍用旧 README（无 AI 卡片）发布。现在 PUT 成功后同时 `writeFileSync(rdPath, next)` 写回快照 README。
+
 ## [0.2.27] - 2026-12-26
 
 ### Changed
